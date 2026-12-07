@@ -98,7 +98,13 @@ config:
 --diffusion-model  qwen_image_2.1_turbo_int8_convrot.safetensors
 --vae              qwen_image_2.1_vae_bf16.safetensors
 --llm              qwen3vl_8b_int8_convrot.safetensors
+--max-vram         cuda0=20      # 显存预算，见下
 ```
+
+`--max-vram` 不是可选项。24G 卡上（24.5G 报数，桌面占约 1G）Qwen-Image 2.1 int8 的
+权重就要 15.9G，VAE 解码阶段偶发 `CUDA error: out of memory`，而 ggml 在分配失败时
+**直接 abort**，服务进程自杀、`core dump` 十几 G。给它一个 20G 的预算后，运行时会在
+超限时降级搬运而不是硬分配——实测采样速度不变（11.2s / 8 步），VAE 解码 1.9s。
 
 ## agent 能用的三个工具
 

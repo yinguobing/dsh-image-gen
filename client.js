@@ -308,6 +308,24 @@ window.__ModuleLoader__.load({
       .qt-work[data-off="1"] .qt-console { opacity:.55 }
       .qt-draft { display:flex; align-items:center; gap:7px; margin-bottom:9px; font:300 10.5px/1.4 var(--qt-f-hei); color:var(--qt-muted) }
       .qt-draft .qt-note { display:inline-flex; align-items:center; gap:5px; font:400 12px/1 var(--qt-f-kai); color:var(--qt-ink2) }
+      .qt-mini {
+        position:relative; display:inline-flex; align-items:center; justify-content:center;
+        width:20px; height:20px; padding:0; border:0; background:transparent;
+        color:var(--qt-muted); cursor:pointer;
+      }
+      .qt-mini svg { display:block }
+      .qt-mini:hover:not([disabled]) { color:var(--qt-ink) }
+      .qt-mini[disabled] { opacity:.4; cursor:default }
+      .qt-mini[data-done="1"] { color:var(--qt-eye); opacity:1 }
+      /* 悬浮提示：压在提示词区域上方，不占版面 */
+      .qt-mini::after {
+        content:attr(data-tip);
+        position:absolute; right:0; bottom:calc(100% + 7px);
+        padding:4px 8px; background:var(--qt-ink); color:var(--qt-paper);
+        font:400 10.5px/1.3 var(--qt-f-hei); white-space:nowrap;
+        opacity:0; pointer-events:none; transition:opacity .12s ease; z-index:30;
+      }
+      .qt-mini:hover::after, .qt-mini:focus-visible::after { opacity:1 }
       .qt-promptwrap { border-bottom:1px solid var(--qt-hairline) }
       .qt-prompt {
         display:block; width:100%; resize:none; border:0; background:transparent; outline:none;
@@ -551,6 +569,7 @@ window.__ModuleLoader__.load({
       const [open, setOpen] = React.useState(null)
       const [selectedId, setSelectedId] = React.useState(null)
       const [menu, setMenu] = React.useState(false)
+      const [rewriting, setRewriting] = React.useState(false)
       const pctRef = React.useRef({ id: null, max: 0 })
       // 题跋宽度跟随图片的实际渲染宽度，避免"舞台 / 图 / 题跋"三种宽度并存
       const [slip, setSlip] = React.useState(null)
@@ -681,6 +700,27 @@ window.__ModuleLoader__.load({
         }
       }, [])
 
+      const askRewrite = async () => {
+        if (rewriting) return
+        setRewriting(true); setError(null)
+        try {
+          await call(`qwenImage.rewrite?session=${encodeURIComponent(sessionRef.current)}`, { method: 'POST' })
+        } catch (caught) {
+          setError(`交给 AI 失败：${String(caught?.message ?? caught)}`)
+          setRewriting(false)
+          return
+        }
+        // agent 改完会写回草稿，轮询发现提示词变了就复位
+        const before = prompt
+        const started = Date.now()
+        const timer = setInterval(async () => {
+          await refresh()
+          if ((stateRef.current?.draft?.prompt ?? '') !== before || Date.now() - started > 90_000) {
+            clearInterval(timer); setRewriting(false)
+          }
+        }, 1200)
+      }
+
       const act = async (path, body, label) => {
         setBusy(true); setError(null)
         try {
@@ -773,11 +813,28 @@ window.__ModuleLoader__.load({
             h('div', { className: 'qt-work', 'data-off': ready ? '0' : '1' },
               h('div', { className: 'qt-console' },
                 h('div', { className: 'qt-draft' },
+                  h('button', {
+                    type: 'button', className: 'qt-mini',
+                    disabled: rewriting || !ready || prompt.trim() === '',
+                    'data-done': rewriting ? '1' : '0',
+                    'data-tip': rewriting ? '已交给 AI，等它写回' : '一键优化提示词',
+                    'aria-label': '一键优化提示词',
+                    onClick: () => { void askRewrite() },
+                  }, h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': 'true' },
+                    h('path', {
+                      fill: 'currentColor',
+                      d: 'M7 1.4C7.6 4.3 8.6 5.3 11.5 5.9C8.6 6.5 7.6 7.5 7 10.4C6.4 7.5 5.4 6.5 2.5 5.9C5.4 5.3 6.4 4.3 7 1.4Z',
+                    }),
+                    h('path', {
+                      fill: 'currentColor',
+                      d: 'M12.6 10.4C12.9 11.7 13.4 12.2 14.7 12.5C13.4 12.8 12.9 13.3 12.6 14.6C12.3 13.3 11.8 12.8 10.5 12.5C11.8 12.2 12.3 11.7 12.6 10.4Z',
+                    }))),
                   h('span', null, '提示词'),
                   h('span', { className: 'qt-note' },
                     h('span', { className: 'qt-seal', 'data-on': '1', style: { width: 15, height: 15, fontSize: 9 } },
                       who({ who: state.promptBy ?? state.draftBy })),
                     (state.promptBy ?? state.draftBy) === 'ai' ? 'AI 改过' : '你改过')),
+                ),
                 h('div', { className: 'qt-promptwrap' },
                   h('textarea', {
                     className: 'qt-prompt', ref: promptRef, rows: 2, placeholder: '写一句你想要的画面',
@@ -848,7 +905,7 @@ window.__ModuleLoader__.load({
                 },
                   running != null ? '显影中' : '生成',
                   h('span', { className: 'qt-hint' }, '⌘↵')),
-                error != null ? h('p', { className: 'qt-errline' }, error) : null)))),
+                error != null ? h('p', { className: 'qt-errline' }, error) : null))),
 
         frames.length === 0 ? null : h(Slip, {
           job: slip?.job ?? null, rect: slip?.rect ?? null,

@@ -6,13 +6,17 @@
  * images in memory so the panel can show them.
  */
 import { spawn } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { closeSync, openSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
+import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 export const name = 'image-gen'
 export const inject = ['tools', 'connection']
+
+const PKG_DIR = dirname(fileURLToPath(import.meta.url))
 
 /** Turbo schedule shipped with Qwen-Image-2.1-Turbo; 8 steps, CFG 1. */
 const TURBO_SIGMAS = [1, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0]
@@ -109,10 +113,22 @@ export function apply(ctx, config = {}) {
       return server
     }
     serverError = undefined
-    const spawned = spawn(serverBin, serverArgs, { stdio: 'ignore', detached: false })
+    // 服务的 stderr 是唯一的现场：崩溃时没有它就只剩一个 core dump。
+    let logFd
+    try {
+      logFd = openSync(join(outputDir, 'sd-server.log'), 'a')
+    } catch {
+      logFd = undefined
+    }
+    const spawned = spawn(serverBin, serverArgs, {
+      stdio: logFd === undefined ? 'ignore' : ['ignore', logFd, logFd],
+      detached: false,
+    })
+    if (logFd !== undefined) closeSync(logFd)
     child = spawned
     setServer('starting', { pid: spawned.pid })
     spawned.once('exit', (code, signal) => {
+      failRunning(`服务已退出（code ${code ?? signal}）`)
       if (child === spawned) {
         child = undefined
         setServer(server.status === 'stopping' ? 'stopped' : 'error', {
@@ -175,7 +191,11 @@ export function apply(ctx, config = {}) {
   const call = async (path, init = {}) => {
     const headers = { 'content-type': 'application/json', ...(init.headers ?? {}) }
     if (apiKey !== '') headers.authorization = `Bearer ${apiKey}`
-    const response = await fetch(`${base}${path}`, { ...init, headers })
+    // 进程卡死（内核里 dump core）时连接会一直挂着，必须自带超时，
+    // 否则轮询永远不返回，面板就一直停在「显影中」。
+    const response = await fetch(`${base}${path}`, {
+      ...init, headers, signal: init.signal ?? AbortSignal.timeout(20_000),
+    })
     const text = await response.text()
     let payload
     try {
@@ -271,6 +291,22 @@ export function apply(ctx, config = {}) {
   const imageUrl = key => `api/qwenImage.image?key=${encodeURIComponent(key)}`
 
   /** Poll one job to a terminal state, storing images and updating the record. */
+  // 服务进程没了，正在跑的任务不可能再有结果，立刻判失败并说明原因。
+  const failRunning = reason => {
+    let touched = false
+    for (const entry of sessions.values()) {
+      for (const job of entry.jobs) {
+        if (job.status === 'queued' || job.status === 'generating') {
+          job.status = 'failed'
+          job.error = reason
+          delete job.progress
+          touched = true
+        }
+      }
+    }
+    if (touched) save()
+  }
+
   const track = async (sessionId, record) => {
     const entry = stateOf(sessionId)
     const deadline = Date.now() + 15 * 60 * 1000
@@ -380,8 +416,8 @@ export function apply(ctx, config = {}) {
 
   const json = (value, status = 200) => Response.json(value, { status, headers: { 'cache-control': 'no-store' } })
 
-  const route = (path, methods, handler) => {
-    ctx.effect(() => ctx.connection.fetch.register({
+  const routeOn = (cx, path, methods, handler) => {
+    cx.effect(() => cx.connection.fetch.register({
       path,
       methods,
       requestBody: 'buffered',
@@ -396,6 +432,7 @@ export function apply(ctx, config = {}) {
       },
     }), `image-gen: ${path}`)
   }
+  const route = (path, methods, handler) => routeOn(ctx, path, methods, handler)
 
   const sessionFrom = url => url.searchParams.get('session') ?? 'default'
 
@@ -408,6 +445,36 @@ export function apply(ctx, config = {}) {
     const record = await submit(sessionFrom(url), 'human', body?.overrides ?? {})
     return { job: describe(record), state: view(sessionFrom(url)) }
   })
+  // 「改写」需要会话控制器；没有它的 profile 里不注册这条路，插件的其它部分照常工作。
+  // 「改写」需要会话控制器；没有它的 profile 里不注册这条路，插件的其它部分照常工作。
+  ctx.inject(['sessionController'], scoped => {
+    routeOn(scoped, '/api/qwenImage.rewrite', ['POST'], async ({ url }) => {
+      const sessionId = sessionFrom(url)
+      const draft = sessions.get(sessionId)?.draft ?? {}
+      const prompt = String(draft.prompt ?? '').trim()
+      if (prompt === '') throw new Error('提示词是空的，没有可改写的对象')
+      const controller = scoped.sessionController
+      const guide = /[\u4e00-\u9fff]/.test(prompt)
+        ? join(PKG_DIR, 'prompts', 'qwen-image-rewrite-zh.md')
+        : join(PKG_DIR, 'prompts', 'qwen-image-rewrite-en.md')
+      // 和浏览器里打字发送是同一个入口：会话因此多一个普通回合，agent 被唤醒。
+      await controller.prompt({
+        requestId: randomUUID(),
+        sessionId,
+        mode: 'queue',
+        content: [{
+          type: 'text',
+          text: [
+            '（面板上的「改写」按钮）',
+            `请按 ${guide} 里的官方规范改写当前草稿的提示词。`,
+            '改完用 image_set_params 直接写回草稿，不要解释改写理由，不要动其它参数。',
+          ].join(''),
+        }],
+      }, AbortSignal.timeout(15_000))
+      return { queued: true }
+    })
+  })
+
   route('/api/qwenImage.server', ['POST'], ({ body }) => {
     // 启停要几十秒（模型加载），路由立刻返回，状态靠轮询追。
     const action = body?.action

@@ -25,6 +25,10 @@
           - /path/to/qwen_image_2.1_vae_bf16.safetensors
           - --llm
           - /path/to/qwen3vl_8b_int8_convrot.safetensors
+          # 显存预算：超出就降级搬运，而不是分配失败直接 abort。
+          # 没有它，24G 卡在 VAE 解码阶段会偶发 CUDA out of memory 并让进程自杀。
+          - --max-vram
+          - cuda0=20
           - --listen-ip
           - 127.0.0.1
           - --listen-port
