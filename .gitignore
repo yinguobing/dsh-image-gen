@@ -8,3 +8,7 @@ design/current-*.webp
 
 # 本地生成的图与状态
 out/
+
+# Python 缓存
+__pycache__/
+*.pyc
