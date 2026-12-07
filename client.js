@@ -930,6 +930,13 @@ window.__ModuleLoader__.load({
           { name: 'sidebar.right.pane.tab', key: TAB_ID }, Workbench,
         )), 'qwen-image: tab body')
 
+        // 宿主的关闭按钮是绝对定位、不占宽度，四个字会被它压掉半个。
+        // 自定义标题，在右端留出关闭按钮的位置，tab 就会按内容撑到装下四个字为止。
+        ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register(
+          { name: 'sidebar.right.pane.tab.title', key: TAB_ID },
+          () => h('span', { style: { paddingInlineEnd: '22px' } }, '图像生成'),
+        )), 'qwen-image: tab title')
+
         ctx.effect(() => ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register(
           { name: 'conversation.session.header.actions', id: 'qwen-image.open', order: 120 },
           () => h('button', {
