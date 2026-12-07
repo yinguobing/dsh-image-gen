@@ -107,7 +107,7 @@ export function apply(ctx, config = {}) {
       return server
     }
     if (serverBin === '') {
-      setServer('error', { error: '未配置 serverBin，无法启动' })
+      setServer('error', { error: '未配置 serverBin：需要自己启动 sd-server，或填上 serverBin 让面板代劳' })
       return server
     }
     if (child !== undefined && child.exitCode === null) {
@@ -195,9 +195,18 @@ export function apply(ctx, config = {}) {
     if (apiKey !== '') headers.authorization = `Bearer ${apiKey}`
     // 进程卡死（内核里 dump core）时连接会一直挂着，必须自带超时，
     // 否则轮询永远不返回，面板就一直停在「显影中」。
-    const response = await fetch(`${base}${path}`, {
-      ...init, headers, signal: init.signal ?? AbortSignal.timeout(20_000),
-    })
+    let response
+    try {
+      response = await fetch(`${base}${path}`, {
+        ...init, headers, signal: init.signal ?? AbortSignal.timeout(20_000),
+      })
+    } catch (cause) {
+      // agent 或人看到的第一句话必须说明缺什么，而不是 fetch failed。
+      throw new Error(
+        `连不上 sd-server（${base}）：${cause?.message ?? cause}。`
+        + '引擎要先部署并启动，见插件的 docs/ENGINE.md；面板上的「启动服务」需要配置 serverBin。',
+      )
+    }
     const text = await response.text()
     let payload
     try {
@@ -629,6 +638,7 @@ export function apply(ctx, config = {}) {
     name: 'image_generate',
     description:
       'Generate an image with the local Qwen-Image 2.1 model using the session draft, optionally overriding fields for this call only. '
+      + 'Requires a running sd-server (stable-diffusion.cpp) at the configured serverUrl; the plugin does not load models itself. '
       + 'Pass refImagePath to edit an existing image instead of generating from scratch. '
       + 'The result appears in the image workbench panel that the human sees, together with the parameters used.',
     parameters: {
@@ -658,7 +668,8 @@ export function apply(ctx, config = {}) {
     name: 'image_set_params',
     description:
       'Change the shared image draft. The human sees every change in the workbench panel, and their next Generate click uses it. '
-      + 'The draft has two modes: generate (text to image) and edit (reference image plus an instruction).',
+      + 'The draft has two modes: generate (text to image) and edit (reference image plus an instruction). '
+      + 'Only the draft changes; rendering needs a running sd-server.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -692,7 +703,8 @@ export function apply(ctx, config = {}) {
   ctx.tools.register({
     name: 'image_history',
     description:
-      'Read the shared image workbench state: the current draft and recent jobs, including the ones the human started from the panel.',
+      'Read the shared image workbench state: the current draft and recent jobs, including the ones the human started from the panel. '
+      + 'Works without the engine running; it reads the plugin state only.',
     parameters: { type: 'object', additionalProperties: false, properties: {} },
     output: {
       schema: {

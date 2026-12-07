@@ -2,7 +2,7 @@
   "name": "@yinguobing/dsh-image-gen",
   "version": "0.1.0",
   "type": "module",
-  "description": "图像生成：DeepSeek Harness 的本地生图工作台，人和 agent 共用一份参数草稿与一个图库。",
+  "description": "图像生成：DeepSeek Harness 的本地生图工作台，人和 agent 共用一份参数草稿与一个图库。需要本机先跑一个 sd-server（stable-diffusion.cpp）。",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
