@@ -585,7 +585,7 @@ window.__ModuleLoader__.load({
         }))
     }
 
-    function Lightbox({ frame: job, onClose, onReuse }) {
+    function Lightbox({ frame: job, onClose, onReuse, onEdit }) {
       const src = useImageSrc(job.image?.key ?? null)
       React.useEffect(() => {
         const onKey = event => { if (event.key === 'Escape') onClose() }
@@ -598,6 +598,7 @@ window.__ModuleLoader__.load({
           h('p', { className: 'qt-verse' }, job.prompt ?? ''),
           h(Record, { pairs: [['作者', who(job)], ...pairsOf(job)] }),
           h('div', { className: 'qt-lbacts' },
+            h('button', { type: 'button', onClick: () => onEdit(job) }, '拿这张继续改'),
             h('button', { type: 'button', onClick: () => onReuse(job) }, '用这组参数'),
             h('button', { type: 'button', onClick: onClose }, '关闭'))))
     }
@@ -759,6 +760,16 @@ window.__ModuleLoader__.load({
 
       const refSrc = useRefSrc(state.draft?.refImage ?? '', sessionRef.current)
 
+      // 点「编辑」的意图几乎总是「改我正在看的这张」，所以自动带入，一次点击到位。
+      const setMode = mode => {
+        const key = current?.image?.key ?? null
+        if (mode === 'edit' && !state.draft?.refImage && key != null) {
+          void act('qwenImage.useAsRef', { key }, '转为参考图')
+          return
+        }
+        void push({ mode })
+      }
+
       const pickRef = event => {
         const file = event.target.files?.[0]
         event.target.value = ''
@@ -890,7 +901,7 @@ window.__ModuleLoader__.load({
                     ['generate', 'edit'].map(mode => h('button', {
                       type: 'button', className: 'qt-mode', key: mode,
                       'data-on': (state.draft?.mode ?? 'generate') === mode ? '1' : '0',
-                      onClick: () => { void push({ mode }) },
+                      onClick: () => setMode(mode),
                     }, mode === 'generate' ? '生成' : '编辑'))),
 
                   edit ? h('div', { className: 'qt-refrow' },
@@ -1009,6 +1020,7 @@ window.__ModuleLoader__.load({
         }),
         open == null ? null : h(Lightbox, {
           frame: open,
+          onEdit: job => { void act('qwenImage.useAsRef', { key: job.image?.key }, '转为参考图'); setOpen(null) },
           onClose: () => setOpen(null),
           onReuse: job => { void push({ prompt: job.prompt ?? '', ...(job.params ?? {}) }); setOpen(null) },
         }),

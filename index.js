@@ -456,6 +456,20 @@ export function apply(ctx, config = {}) {
 
   const sessionFrom = url => url.searchParams.get('session') ?? 'default'
 
+  // 「拿这张继续改」：把生成结果变成参考图，草稿切到编辑模式。
+  route('/api/qwenImage.useAsRef', ['POST'], async ({ url, body }) => {
+    const sessionId = sessionFrom(url)
+    const key = String(body?.key ?? '')
+    const hit = images.get(key)
+    if (hit == null) throw new Error('这张图不在内存里，可能已经重启过服务')
+    const name = createHash('sha1').update(hit.buffer).digest('hex').slice(0, 16)
+    await mkdir(join(outputDir, 'refs'), { recursive: true })
+    await writeFile(join(outputDir, 'refs', `${name}.png`), hit.buffer)
+    // 原来的提示词描述的是已经存在的画面；编辑需要的是「改成什么」，所以清空。
+    const draft = merge(sessionId, { mode: 'edit', refImage: `refs/${name}.png`, prompt: '' }, 'human')
+    return { draft }
+  })
+
   route('/api/qwenImage.ref', ['POST', 'DELETE'], async ({ url, body }) => {
     const sessionId = sessionFrom(url)
     if (body?.clear === true) {
