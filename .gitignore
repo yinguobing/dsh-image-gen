@@ -1,0 +1,10 @@
+node_modules/
+*.log
+
+# 设计稿的截图不入库（体积大，需要时重新截）
+design/shot*.png
+design/shot2-*.png
+design/current-*.webp
+
+# 本地生成的图与状态
+out/

@@ -1,0 +1,736 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>生图台 · 界面原型</title>
+<style>
+/* ─────────────────────────────────────────────────────────────
+   生图台 —— 一条卷、一张稿、两个人
+   所有颜色都是变量，深浅两套；映射到宿主 token 见 NOTES.md
+   ───────────────────────────────────────────────────────────── */
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;padding:0}
+
+
+
+:root{
+  --f-kai:"LXGW WenKai","霞鹜文楷","AR PL UMing CN",serif;
+  --f-hei:"HarmonyOS Sans SC","鸿蒙黑体","Droid Sans Fallback",system-ui,sans-serif;
+}
+
+/* 纸与墨：面板 */
+html[data-theme="dark"]{
+  --page:#0B0D0C;--page-line:#262B28;--page-fg:#B7BEB6;--page-muted:#6A736C;
+  --page-sel:#E9ECE5;--page-sel-fg:#0B0D0C;
+  --paper:#171A18;--matte:#0E100F;--ink:#E9ECE5;--ink-2:#C3CAC2;--muted:#8C968E;
+  --hairline:#333A35;--rule:#272D29;--wash:#232925;
+  --eye:#AEB968;--alarm:#C77255;--chip:rgba(16,19,18,.82);
+  --host-chrome:#101012;--host-pill:#2A2A2D;--host-fg:#EDEDEF;--host-muted:#8A8A90;--host-line:#232326;
+}
+html[data-theme="light"]{
+  --page:#D8DCD5;--page-line:#B7BEB5;--page-fg:#3B423D;--page-muted:#78817A;
+  --page-sel:#1B211E;--page-sel-fg:#EDF0EB;
+  --paper:#EDF0EB;--matte:#DDE2DA;--ink:#1B211E;--ink-2:#3C4440;--muted:#69736C;
+  --hairline:#C6CDC5;--rule:#D5DBD3;--wash:#E5E9E3;
+  --eye:#75823A;--alarm:#9C4630;--chip:rgba(237,240,235,.86);
+  --host-chrome:#F4F4F5;--host-pill:#FFFFFF;--host-fg:#1B211E;--host-muted:#7A7A80;--host-line:#E3E3E5;
+}
+
+/* ── 评估用的外壳，不属于面板 ───────────────────────────── */
+body{background:var(--page);color:var(--page-fg);font-family:var(--f-hei);font-size:12px;line-height:1.5;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.wrap{padding:20px 22px 34px;display:flex;flex-direction:column;gap:13px;align-items:flex-start}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;max-width:1240px}
+.grp{display:flex;align-items:center;border:1px solid var(--page-line)}
+.grp>em{font:400 10px/1 var(--f-hei);font-style:normal;color:var(--page-muted);padding:0 7px;align-self:stretch;
+  display:flex;align-items:center;border-right:1px solid var(--page-line)}
+.grp button{height:25px;padding:0 8px;border:0;border-right:1px solid var(--page-line);background:transparent;
+  color:var(--page-fg);font:400 10.5px/1 var(--f-hei);cursor:pointer;font-variant-numeric:tabular-nums}
+.grp button:last-child{border-right:0}
+.grp button:hover{background:color-mix(in srgb,var(--page-sel) 12%,transparent)}
+.grp button[aria-pressed="true"]{background:var(--page-sel);color:var(--page-sel-fg)}
+.bar .tag{font:400 10.5px/1 var(--f-hei);color:var(--page-muted)}
+.frame{width:var(--w,900px);height:min(788px,calc(100vh - 132px));min-height:560px;border:1px solid var(--page-line);
+  container-type:inline-size;overflow:hidden;background:var(--paper);display:flex;flex-direction:column}
+.frame[data-host="0"] .hostbar{display:none}
+/* ── 模拟 DSH 的 tab 栏：只用于评估，插件不会画这一行 ───────── */
+.hostbar{flex:0 0 auto;display:flex;align-items:center;height:42px;padding:0 10px;gap:6px;
+  background:var(--host-chrome);border-bottom:1px solid var(--host-line);color:var(--host-fg)}
+.hostbar .hb-ic{width:26px;height:26px;border:0;background:transparent;color:var(--host-muted);
+  font:400 15px/1 var(--f-hei);cursor:pointer;display:flex;align-items:center;justify-content:center}
+.hostbar .hb-tab{flex:0 1 auto;min-width:150px;display:flex;align-items:center;gap:10px;height:30px;padding:0 6px 0 14px;
+  border-radius:8px;background:var(--host-pill);color:var(--host-fg);font:400 12px/1 var(--f-hei);margin:0 auto}
+.hostbar .hb-tab b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hostbar .hb-x{margin-left:auto}
+.hostbar .hb-tab b{font-weight:400}
+.hostbar .hb-x{width:20px;height:20px;border:0;background:transparent;color:var(--host-muted);
+  font:400 11px/1 var(--f-hei);cursor:pointer;display:flex;align-items:center;justify-content:center}
+.hintline{font:400 10.5px/1.7 var(--f-hei);color:var(--page-muted);max-width:760px}
+
+/* ── 面板骨架 ────────────────────────────────────────────── */
+.panel{flex:1 1 auto;min-height:0;display:grid;--roll:132px;
+  grid-template-columns:var(--roll) minmax(0,1fr);
+  grid-template-rows:32px minmax(0,1fr);
+  grid-template-areas:"head head" "roll main";
+  background:var(--paper);color:var(--ink);font-family:var(--f-hei);font-size:12px;line-height:1.5}
+@container (max-width:760px){.panel{--roll:104px}}
+@container (max-width:520px){.panel{--roll:76px}}
+@container (max-width:380px){.panel{--roll:56px}}
+
+.panel[data-empty="1"]{grid-template-columns:minmax(0,1fr);grid-template-areas:"head" "main"}
+
+:where(button,input,textarea):focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+
+/* ── 台口：面板自己的第一行。没有名字，只有状态 ──────────── */
+.head{grid-area:head;position:relative;display:flex;align-items:stretch;
+  border-bottom:1px solid var(--hairline);background:var(--paper);min-width:0}
+.head .hcell{flex:0 0 auto;width:var(--roll);display:flex;align-items:center;padding-left:10px;
+  border-right:1px solid var(--hairline);font:300 10.5px/1 var(--f-hei);color:var(--muted);
+  font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
+.head .hbar{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:8px;padding:0 16px}
+.panel[data-empty="1"] .head .hcell{display:none}
+.panel[data-empty="1"] .head .hbar{padding-left:16px}
+.head .hstate{font:400 11.5px/1 var(--f-hei);color:var(--ink);white-space:nowrap}
+.head .swbtn{height:22px;margin-left:auto;padding:0 2px;border:0;background:transparent;color:var(--ink-2);
+  font:400 11px/1 var(--f-hei);cursor:pointer;white-space:nowrap;flex:0 0 auto;
+  text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px;text-decoration-color:transparent}
+.head .swbtn:hover:not([disabled]){color:var(--ink);text-decoration-color:currentColor}
+.head .swbtn[disabled]{color:var(--muted);cursor:default}
+.head .swbtn[data-em="1"]{height:24px;padding:0 10px;border:1px solid var(--hairline);color:var(--ink);
+  text-decoration:none}
+.head .swbtn[data-em="1"]:hover:not([disabled]){border-color:var(--muted)}
+.head .hhint{font:300 10.5px/1 var(--f-hei);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.head .hsub{font:300 10.5px/1 var(--f-hei);color:var(--muted);white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;max-width:14em}
+@container (max-width:760px){ .head .hsub{display:none} }
+
+@container (max-width:520px){ .head .hhint{display:none} }
+@container (max-width:380px){ .head .hcell{display:none} }
+
+/* ── 卷：贴着左缘、帧间只有纸缝 ─────────────────────────── */
+.roll{grid-area:roll;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;
+  background:var(--matte);border-right:1px solid var(--hairline);scrollbar-width:thin;scrollbar-color:var(--hairline) transparent}
+.roll::-webkit-scrollbar{width:6px}
+.roll::-webkit-scrollbar-thumb{background:var(--hairline)}
+.roll::-webkit-scrollbar-track{background:transparent}
+.frame-btn{position:relative;display:block;flex:0 0 auto;width:100%;aspect-ratio:1/1;padding:0;border:0;
+  background:var(--matte);cursor:pointer;overflow:hidden}
+.frame-btn+.frame-btn{border-top:2px solid var(--matte)}
+.frame-btn img{width:100%;height:100%;object-fit:cover;display:block;opacity:.6;
+  transition:opacity .18s ease}
+.frame-btn:hover img,.frame-btn[data-on="1"] img{opacity:1}
+.frame-btn[data-on="1"]::after{content:"";position:absolute;right:0;top:0;bottom:0;width:3px;background:var(--ink)}
+.roll .no{margin:4px;position:absolute;right:0;bottom:0;z-index:2;min-width:15px;height:15px;
+  display:flex;align-items:center;justify-content:center;padding:0 2px;background:var(--chip);
+  color:var(--muted);font:400 9px/1 var(--f-hei);font-variant-numeric:tabular-nums}
+.roll .seal{margin:4px;position:absolute;left:0;bottom:0;z-index:2;background:var(--ink);border-color:var(--ink);
+  color:var(--paper);width:15px;height:15px;font-size:9px;box-shadow:0 0 0 2px var(--chip)}
+.frame-btn[data-who="ai"]>.seal{background:var(--chip);color:var(--ink);border-color:var(--ink)}
+@container (max-width:360px){.roll .seal,.roll .no{display:none}}
+.pending{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+  flex:0 0 auto;width:100%;aspect-ratio:1/1;background:var(--matte);border-bottom:2px solid var(--matte);overflow:hidden}
+.pending span{font:400 10px/1.4 var(--f-kai);color:var(--muted)}
+.pending::after{content:"";position:absolute;left:0;bottom:0;height:2px;width:var(--p,40%);background:var(--eye)}
+
+/* ── 主区 ────────────────────────────────────────────────── */
+.main{grid-area:main;min-width:0;min-height:0;display:flex;flex-direction:column;padding:16px 16px 0}
+.matte{position:relative;flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;
+  padding:12px;background:var(--matte);overflow:hidden}
+.stage-img{max-width:100%;max-height:100%;display:block;cursor:zoom-in;box-shadow:0 0 0 1px var(--hairline)}
+
+.develop{display:flex;flex-direction:column;align-items:center;gap:9px;text-align:center}
+.develop .word{font:400 21px/1.4 var(--f-kai);color:var(--ink)}
+.develop .count{font:400 11px/1 var(--f-hei);color:var(--muted);font-variant-numeric:tabular-nums}
+.pbar{position:absolute;left:0;right:0;bottom:0;height:2px;background:transparent}
+.pbar i{display:block;height:100%;width:var(--p,62%);background:var(--eye);transition:width .5s linear}
+
+.empty{width:100%;max-width:400px;display:flex;flex-direction:column}
+.empty .lead{margin:0 0 12px;font:400 15px/1.8 var(--f-kai);color:var(--ink)}
+.starter{text-align:left;border:0;border-top:1px solid var(--hairline);background:transparent;padding:9px 2px;
+  font:400 13px/1.75 var(--f-kai);color:var(--ink-2);cursor:pointer}
+.starter:last-of-type{border-bottom:1px solid var(--hairline)}
+.starter:hover{color:var(--ink);text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:1px}
+.off{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;margin-bottom:22px}
+.starters{width:100%}
+.off .big{font:400 18px/1.5 var(--f-kai);color:var(--ink)}
+.off .sub{font:400 11.5px/1.6 var(--f-hei);color:var(--muted)}
+
+/* ── 题跋：图的话 + 图的记录 + 两枚印 ────────────────────── */
+.colophon{flex:0 0 auto;padding:14px 0 14px;border-bottom:1px solid var(--hairline)}
+.vrow{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px 14px}
+.verse{margin:0;flex:0 1 auto;min-width:0;font:400 16px/1.85 var(--f-kai);color:var(--ink);max-width:31em;
+  overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.record{margin-top:8px;align-items:baseline}
+.idx{font:400 10.5px/1.5 var(--f-hei);color:var(--muted);font-variant-numeric:tabular-nums;margin-right:2px}
+.record{display:flex;flex-wrap:wrap;column-gap:13px;row-gap:2px;min-width:0}
+.pair{display:inline-flex;align-items:baseline;gap:4px;white-space:nowrap}
+.pair i{font:300 10.5px/1.5 var(--f-hei);font-style:normal;color:var(--muted)}
+.pair b{font:500 11.5px/1.5 var(--f-hei);color:var(--ink-2);font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+.seals{display:flex;gap:5px;flex:0 0 auto;padding-top:5px}
+.seal{display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;flex:0 0 auto;
+  border:1px solid var(--hairline);color:var(--muted);font:500 10.5px/1 var(--f-hei);letter-spacing:0;
+  background:transparent}
+.seal[data-on="1"]{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+
+/* ── 稿：草稿归属 + 参数表 + 生成 ────────────────────────── */
+.work{flex:0 0 auto;padding:11px 0 16px}
+.draft{display:flex;align-items:center;gap:7px;margin-bottom:7px;font:300 10.5px/1.4 var(--f-hei);color:var(--muted)}
+.draft .note{display:inline-flex;align-items:center;gap:5px;margin-left:0;font:400 12px/1 var(--f-kai);color:var(--ink-2)}
+.promptwrap{border-bottom:1px solid var(--hairline);transition:box-shadow .15s ease}
+.promptwrap:focus-within{box-shadow:inset 0 -2px 0 var(--ink)}
+textarea.prompt{display:block;width:100%;resize:none;border:0;background:transparent;outline:none;
+  padding:2px 2px 6px;min-height:56px;max-height:170px;color:var(--ink);
+  font:400 14.5px/1.9 var(--f-kai)}
+textarea.prompt::placeholder{color:var(--muted);opacity:.85}
+.rows{display:grid;margin-top:2px}
+.row{display:grid;grid-template-columns:34px minmax(0,1fr);align-items:center;gap:8px;padding:5px 0;
+  border-top:1px solid var(--rule);min-width:0}
+.rows .row:first-child{border-top:0}
+@container (min-width:1040px){
+  .main{display:grid;grid-template-columns:minmax(0,1fr) 330px;
+    grid-template-rows:minmax(0,1fr) auto;grid-template-areas:"matte work" "colophon work";
+    column-gap:20px}
+  .matte{grid-area:matte}
+  .colophon{grid-area:colophon}
+  .work{grid-area:work;padding:16px 0 16px 18px;border-left:1px solid var(--hairline)}
+}
+@container (min-width:760px){
+  .verse{font-size:17.5px;line-height:1.8}
+  .colophon{padding:16px 0 15px}
+  .rows{grid-template-columns:1fr 1fr;column-gap:24px}
+  .rows .row:nth-child(2){border-top:0}
+}
+@container (min-width:1040px){
+  .rows{grid-template-columns:minmax(0,1fr)}
+  .rows .row:nth-child(2){border-top:1px solid var(--rule)}
+}
+.row>.k{font:300 11px/1.4 var(--f-hei);color:var(--muted);white-space:nowrap}
+.ctl{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.seg{display:flex;gap:3px;flex-wrap:wrap}
+.chipbtn{height:26px;min-width:26px;padding:0 7px;border:1px solid var(--hairline);background:transparent;
+  color:var(--ink);font:400 11px/1 var(--f-hei);cursor:pointer;font-variant-numeric:tabular-nums}
+.chipbtn:hover{border-color:var(--muted)}
+.chipbtn[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--paper);font-weight:500}
+.note{font:300 10.5px/1 var(--f-hei);color:var(--muted);margin-left:auto;white-space:nowrap;
+  font-variant-numeric:tabular-nums}
+.dd{position:relative}
+.ddbtn{height:26px;min-width:62px;padding:0 8px;border:1px solid var(--hairline);background:transparent;
+  color:var(--ink);font:400 11px/1 var(--f-hei);cursor:pointer;display:inline-flex;align-items:center;
+  justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums}
+.ddbtn:hover{border-color:var(--muted)}
+.ddbtn[aria-expanded="true"]{border-color:var(--ink)}
+.ddbtn i{font-style:normal;font-size:7px;color:var(--muted);line-height:1}
+.ddmenu{position:absolute;left:0;bottom:calc(100% + 5px);z-index:30;min-width:max(100%,88px);display:flex;flex-direction:column;
+  background:var(--paper);border:1px solid var(--ink);padding:3px;box-shadow:0 6px 18px rgba(0,0,0,.22)}
+.dditem{display:flex;justify-content:space-between;gap:12px;padding:5px 8px;border:0;background:transparent;
+  color:var(--ink);font:400 11px/1 var(--f-hei);cursor:pointer;font-variant-numeric:tabular-nums;text-align:left}
+.dditem:hover{background:var(--wash)}
+.dditem[aria-selected="true"]{background:var(--ink);color:var(--paper)}
+.seedin{height:26px;width:80px;padding:0 7px;border:1px solid var(--hairline);background:transparent;color:var(--ink);
+  font:500 11.5px/1 var(--f-hei);font-variant-numeric:tabular-nums;-moz-appearance:textfield}
+.seedin::-webkit-outer-spin-button,.seedin::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.seedin:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.ghost{height:26px;padding:0 8px;border:1px solid var(--hairline);background:transparent;color:var(--ink-2);
+  font:400 11px/1 var(--f-hei);cursor:pointer;white-space:nowrap}
+.ghost:hover{color:var(--ink);border-color:var(--muted)}
+.send{position:relative;width:100%;height:38px;margin-top:10px;border:0;background:var(--ink);color:var(--paper);
+  font:500 12.5px/1 var(--f-hei);cursor:pointer;display:flex;align-items:center;justify-content:center}
+.send .hint{position:absolute;right:11px;top:0;bottom:0;display:flex;align-items:center;
+  font:400 10px/1 var(--f-hei);opacity:.5}
+.send[disabled]{background:transparent;color:var(--muted);border:1px solid var(--hairline);cursor:default}
+.errline{margin:7px 0 0;font:400 11px/1.5 var(--f-hei);color:var(--alarm)}
+.work[data-off="1"] .console{opacity:.55}
+
+/* ── 状态灯（顶栏用） ────────────────────────────────────── */
+.led{width:7px;height:7px;flex:0 0 auto;border:1px solid var(--muted);background:transparent}
+.led[data-s="ready"]{background:var(--ink);border-color:var(--ink)}
+.led[data-s="starting"]{background:var(--eye);border-color:var(--eye);animation:pulse 1.1s steps(2,end) infinite}
+.led[data-s="error"]{background:var(--alarm);border-color:var(--alarm)}
+@keyframes pulse{50%{opacity:.25}}
+
+/* ── 悬停参数：从卷里抽出来的纸条 ────────────────────────── */
+.slip{position:fixed;z-index:60;width:min(248px,calc(100vw - 20px));padding:9px 11px 10px;background:var(--paper);
+  border:1px solid var(--ink);pointer-events:none;box-shadow:0 8px 22px rgba(0,0,0,.26)}
+.slip .top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.slip .no{font:400 10.5px/1 var(--f-hei);color:var(--muted);font-variant-numeric:tabular-nums}
+.slip .p{margin:0 0 7px;font:400 12px/1.8 var(--f-kai);color:var(--ink);
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+
+/* ── 灯箱 ────────────────────────────────────────────────── */
+.lb{position:fixed;inset:0;z-index:80;background:#080A09;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:16px;padding:26px}
+.lb img{max-width:min(92vw,1080px);max-height:68vh;object-fit:contain;box-shadow:0 0 0 1px rgba(255,255,255,.16)}
+.lbbar{display:flex;flex-direction:column;align-items:center;gap:8px;max-width:min(92vw,720px);text-align:center}
+.lb .verse{color:#F2F4EE;font-size:14px;max-width:44em;-webkit-line-clamp:3}
+.lb .record{justify-content:center}
+.lb .pair i{color:rgba(255,255,255,.42)}
+.lb .pair b{color:rgba(255,255,255,.82)}
+.lbacts{display:flex;gap:8px}
+.lbacts button{height:28px;padding:0 12px;border:1px solid rgba(255,255,255,.34);background:transparent;
+  color:#F2F4EE;font:400 11.5px/1 var(--f-hei);cursor:pointer}
+.lbacts button:hover{background:rgba(255,255,255,.12)}
+.lbacts button:focus-visible{outline:2px solid #F2F4EE;outline-offset:2px}
+
+@container (max-width:520px){
+  .roll .seal,.roll .no{width:13px;height:13px;min-width:13px;margin:3px;font-size:8px}
+  .chipbtn{height:24px;min-width:22px;padding:0 5px;font-size:10.5px}
+  .seg{gap:2px}
+  .ddbtn{height:24px}
+  .seedin,.ghost{height:24px}
+  .row{grid-template-columns:30px minmax(0,1fr);gap:6px}
+}
+
+@media (prefers-reduced-motion:reduce){
+  *{animation:none!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar" id="bar"></div>
+
+  <div class="frame" id="frame" data-host="1">
+    <div class="hostbar" aria-hidden="true">
+      <button type="button" class="hb-ic" tabindex="-1">⋯</button>
+      <div class="hb-tab"><b>图像生成</b><button type="button" class="hb-x" tabindex="-1">✕</button></div>
+      <button type="button" class="hb-ic" tabindex="-1">＋</button>
+    </div>
+    <div class="panel">
+      <div class="head" id="head"></div>
+      <div class="roll" id="roll" aria-label="图库"></div>
+      <div class="main">
+        <div class="matte" id="matte"></div>
+        <div class="colophon" id="colophon"></div>
+        <div class="work" id="work"></div>
+      </div>
+    </div>
+  </div>
+
+  <p class="hintline" id="hintline">上面一排按钮只用于切换评估状态，不属于面板。悬停卷里的任意一帧，会抽出那张的参数纸条；点主图放大；⌘ / Ctrl + ↵ 生成。</p>
+</div>
+
+<div class="slip" id="slip" hidden></div>
+<div class="lb" id="lb" hidden></div>
+
+<script>
+(() => {
+  "use strict";
+  const IMG = "file:///path/to/your/generated/images/";  /* 换成你自己的图片目录 */
+
+  /* 真实记录（含 who 字段），顺序按"两个作者交替"重排过，见 NOTES.md */
+  const FRAMES = [
+    {n:12,who:"human",file:"2026-12-07T12-27-51-human-0.png",w:1376,h:768,steps:8,seed:463805,batch:2,secs:16.4,prompt:"2只黑猫在厨房蒸包子"},
+    {n:11,who:"ai",file:"2026-12-07T10-05-23-ai-0.png",w:1024,h:1024,steps:8,seed:77,batch:1,secs:5.5,prompt:"a brass astrolabe on a dark walnut desk, single window light, dust motes, macro detail"},
+    {n:10,who:"human",file:"2026-12-07T11-55-50-human-0.png",w:1024,h:1024,steps:8,seed:510783,batch:2,secs:16.7,prompt:"2只黑猫在厨房蒸包子"},
+    {n:9,who:"ai",file:"2026-12-07T09-34-11-ai-0.png",w:1024,h:1024,steps:8,seed:315,batch:1,secs:14.2,prompt:"工作台上的铜柄螺丝刀，台灯从上方压下来，暗部有尘，纪实特写"},
+    {n:8,who:"human",file:"2026-12-07T11-38-32-human-0.png",w:1024,h:1024,steps:8,seed:510783,batch:3,secs:21.0,prompt:"一只黑猫在厨房蒸包子"},
+    {n:7,who:"human",file:"2026-12-07T11-37-09-human-0.png",w:1024,h:1024,steps:8,seed:1237,batch:2,secs:16.5,prompt:"一只黑猫在厨房蒸包子"},
+    {n:6,who:"human",file:"2026-12-07T11-35-38-human-0.png",w:1024,h:1024,steps:8,seed:1237,batch:4,secs:20.9,prompt:"一只黑猫在厨房蒸包子"},
+    {n:5,who:"human",file:"2026-12-07T11-34-37-human-0.png",w:1024,h:1024,steps:8,seed:1237,batch:4,secs:26.6,prompt:"一只黑猫在厨房蒸包子"},
+    {n:4,who:"human",file:"2026-12-07T11-27-17-human-0.png",w:1024,h:1024,steps:8,seed:1234,batch:1,secs:10.8,prompt:"一只黑猫在厨房蒸包子"},
+    {n:3,who:"human",file:"2026-12-07T11-07-47-human-0.png",w:1024,h:1024,steps:8,seed:1234,batch:1,secs:5.0,prompt:"一只黑猫在广州市的一个档口卖馄饨"},
+    {n:2,who:"human",file:"2026-12-07T11-06-50-human-0.png",w:1024,h:1024,steps:8,seed:77,batch:1,secs:5.1,prompt:"一只黑猫在广州市的一个档口卖馄饨"},
+    {n:1,who:"human",file:"2026-12-07T12-27-51-human-1.png",w:1376,h:768,steps:8,seed:463805,batch:2,secs:16.4,prompt:"2只黑猫在厨房蒸包子"}
+  ];
+
+  const RATIOS = [["1:1",2048,2048],["3:2",2528,1696],["2:3",1696,2528],["16:9",2752,1536],["9:16",1536,2752]];
+  const SCALES = [[0.5,"1K"],[0.75,"1.5K"],[1,"2K"]];
+  const STEPS = [4,6,8,10,12,16,20];
+  const STARTERS = [
+    "一只铜壶放在窗台上，晨光斜射，浅景深，胶片颗粒",
+    "雨夜便利店的收银员，霓虹反光，85mm 人像，低饱和",
+    "广州老城骑楼下的馄饨档口，清晨雾气，纪实摄影"
+  ];
+  const snap16 = v => Math.max(512, Math.round(v / 16) * 16);
+  const sizeFor = (ratio, scale) => {
+    const row = RATIOS.find(r => r[0] === ratio) || RATIOS[0];
+    return [snap16(row[1] * scale), snap16(row[2] * scale)];
+  };
+  const ratioOf = (w, h) => {
+    if (!w || !h) return "1:1";
+    const t = w / h; let best = "1:1", gap = Infinity;
+    for (const [id, a, b] of RATIOS) {
+      const g = Math.abs(t - a / b);
+      if (g < gap) { gap = g; best = id; }
+    }
+    return best;
+  };
+  const scaleOf = (w, h) => {
+    const ratio = ratioOf(w, h); let best = 0.5, gap = Infinity;
+    for (const [s] of SCALES) {
+      const [a, b] = sizeFor(ratio, s);
+      const g = Math.abs(a - (w || 0)) + Math.abs(b - (h || 0));
+      if (g < gap) { gap = g; best = s; }
+    }
+    return best;
+  };
+
+  const S = {
+    content: "full",   // full | loading | empty
+    service: "ready",  // ready | stopped | starting | error
+    menu: null,        // null | "steps"
+    theme: "dark",
+    host: "1",
+    w: 900,
+    pct: 62,
+    sel: 0,
+    draft: { prompt: "2只黑猫在厨房蒸包子", ratio: "16:9", scale: 0.5, steps: 8, seed: 463805, batch: 2 }
+  };
+
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const who = f => f.who === "ai" ? "AI" : "你";
+  const authorOf = () => S.content === "loading" ? "ai" : (FRAMES[S.sel] || {}).who || "human";
+
+  /* ── 外壳按钮 ─────────────────────────────────────────── */
+  const BAR = [
+    ["画面", "content", [["full","有图"],["loading","生成中"],["empty","空态"]]],
+    ["服务", "service", [["ready","就绪"],["stopped","已停止"],["starting","启动中"],["error","异常"]]],
+    ["宿主栏", "host", [["1","有"],["0","无"]]],
+    ["展开", "menu", [["","无"],["steps","步数菜单"]]],
+    ["主题", "theme", [["dark","深色"],["light","浅色"]]],
+    ["宽", "w", [["300","300"],["400","400"],["560","560"],["900","900"],["1240","1240"]]]
+  ];
+  function renderBar() {
+    $("bar").innerHTML = BAR.map(([label, key, opts]) =>
+      `<div class="grp"><em>${label}</em>` +
+      opts.map(([v, t]) => {
+        const cur = String(S[key] == null ? "" : S[key]);
+        return `<button type="button" data-k="${key}" data-v="${v}" aria-pressed="${cur === v}">${t}</button>`;
+      }).join("") + `</div>`
+    ).join("");
+  }
+  $("bar").addEventListener("click", e => {
+    const b = e.target.closest("button[data-k]");
+    if (!b) return;
+    const k = b.dataset.k, v = b.dataset.v;
+    if (k === "w") S.w = Number(v);
+    else if (k === "host") S.host = v;
+    else if (k === "menu") S.menu = v || null;
+    else S[k] = v;
+    if (S.content !== "loading") S.pct = 62;
+    syncChrome();
+    renderAll();
+  });
+
+  function syncChrome() {
+    document.documentElement.dataset.theme = S.theme;
+    $("frame").style.setProperty("--w", S.w + "px");
+    $("frame").dataset.host = S.host;
+    renderBar();
+  }
+
+  /* ── 卷 ───────────────────────────────────────────────── */
+  function pendingFrame() {
+    return `<div class="pending" style="--p:${S.pct}%" aria-label="正在显影">
+      <span>显影中</span>
+      <span class="seal" data-on="1" style="position:static;background:var(--ink);border-color:var(--ink);color:var(--matte)">AI</span>
+    </div>`;
+  }
+  function renderRoll() {
+    const roll = $("roll");
+    let html = S.content === "loading" ? pendingFrame() : "";
+    if (S.content !== "empty") {
+      html += FRAMES.map((f, i) => `
+        <button type="button" class="frame-btn" data-i="${i}" data-on="${i === S.sel ? 1 : 0}" data-who="${f.who}"
+          title="${esc(f.prompt)}">
+          <img src="${IMG}${f.file}" alt="" loading="lazy">
+          <span class="seal">${who(f)}</span>
+          <span class="no">${f.n}</span>
+        </button>`).join("");
+    }
+    roll.innerHTML = html;
+    document.querySelector(".panel").dataset.empty = S.content === "empty" ? "1" : "0";
+  }
+
+  /* ── 主图 / 显影 / 空态 ────────────────────────────────── */
+  function renderMatte() {
+    const m = $("matte");
+    if (S.content === "loading") {
+      m.innerHTML = `<div class="develop">
+        <span class="word">显影</span>
+        <span class="count">${S.pct}%</span>
+      </div><div class="pbar" style="--p:${S.pct}%"><i></i></div>`;
+      return;
+    }
+    if (S.content === "empty") {
+      if (S.service !== "ready") {
+        m.innerHTML = `<div class="empty">
+          <div class="off"><span class="big">服务未启动</span><span class="sub">模型加载约十几秒</span></div>
+          <div class="starters">${STARTERS.map(t => `<button type="button" class="starter" data-starter="${esc(t)}">${esc(t)}</button>`).join("")}</div>
+        </div>`;
+        return;
+      }
+      m.innerHTML = `<div class="empty">
+        <p class="lead">还没有图。写一句，或者从这三个开始。</p>
+        ${STARTERS.map(t => `<button type="button" class="starter" data-starter="${esc(t)}">${esc(t)}</button>`).join("")}
+      </div>`;
+      return;
+    }
+    const f = FRAMES[S.sel];
+    m.innerHTML = `<img class="stage-img" src="${IMG}${f.file}" alt="${esc(f.prompt)}" title="点击放大">`;
+  }
+
+  /* ── 题跋 ─────────────────────────────────────────────── */
+  function recordHTML(pairs, idx) {
+    return `<div class="record">` + (idx ? `<span class="idx">${idx}</span>` : "") + pairs.map(([k, v]) =>
+      `<span class="pair"><i>${k}</i><b>${v}</b></span>`).join("") + `</div>`;
+  }
+  function renderColophon() {
+    const c = $("colophon");
+    if (S.content === "empty") { c.hidden = true; return; }
+    c.hidden = false;
+    const f = FRAMES[S.sel];
+    const author = authorOf();
+    let verse, pairs, idx = "#" + String(f.n).padStart(2, "0");
+    if (S.content === "loading") {
+      idx = "";
+      verse = S.draft.prompt || "（提示词为空）";
+      const [w, h] = sizeFor(S.draft.ratio, S.draft.scale);
+      pairs = [["尺寸", `${w}×${h}`], ["步数", S.draft.steps], ["种子", S.draft.seed], ["张数", S.draft.batch]];
+    } else {
+      verse = f.prompt;
+      pairs = [["尺寸", `${f.w}×${f.h}`], ["步数", f.steps], ["种子", f.seed], ["张数", f.batch], ["用时", f.secs + "s"]];
+    }
+    c.innerHTML = `
+      <div class="vrow">
+        <p class="verse">${esc(verse)}</p>
+        <div class="seals" aria-label="作者">
+          <span class="seal" data-on="${author === "human" ? 1 : 0}" title="你">你</span>
+          <span class="seal" data-on="${author === "ai" ? 1 : 0}" title="AI">AI</span>
+        </div>
+      </div>
+      ${recordHTML(pairs, idx)}`;
+  }
+
+  /* ── 稿 ───────────────────────────────────────────────── */
+  function renderWork() {
+    const w = $("work");
+    const off = S.service !== "ready" || S.content === "loading";
+    const d = S.draft;
+    const blank = S.content === "empty";
+    const promptText = blank ? (S.starter ?? "") : d.prompt;
+    const touched = !blank || (S.starter ?? "") !== "";
+    const author = S.content === "loading" ? "ai" : "human";
+    const [pw, ph] = sizeFor(d.ratio, d.scale);
+    w.dataset.off = off ? "1" : "0";
+
+    w.innerHTML = `
+      <div class="console">
+        <div class="draft">
+          <span>草稿</span>
+          ${touched ? `<span class="note">
+            <span class="seal" data-on="1">${author === "ai" ? "AI" : "你"}</span>
+            ${S.content === "loading" ? "正在生成" : "刚改过"}
+          </span>` : ""}
+        </div>
+        <div class="promptwrap">
+          <textarea class="prompt" rows="2" placeholder="写一句你想要的画面" ${off ? "disabled" : ""}>${esc(promptText)}</textarea>
+        </div>
+        <div class="rows">
+          <div class="row"><span class="k">比例</span>
+            <div class="ctl"><div class="seg">${RATIOS.map(([id]) =>
+              `<button type="button" class="chipbtn" data-ratio="${id}" aria-pressed="${id === d.ratio}">${id}</button>`).join("")}</div>
+            </div>
+          </div>
+          <div class="row"><span class="k">尺寸</span>
+            <div class="ctl"><div class="seg">${SCALES.map(([s, t]) =>
+              `<button type="button" class="chipbtn" data-scale="${s}" aria-pressed="${s === d.scale}">${t}</button>`).join("")}</div>
+              <span class="note">${pw}×${ph}</span>
+            </div>
+          </div>
+          <div class="row"><span class="k">步数</span>
+            <div class="ctl">
+              <div class="dd">
+                <button type="button" class="ddbtn" id="ddbtn" aria-haspopup="listbox" aria-expanded="${S.menu === "steps"}">
+                  <span>${d.steps} 步</span><i>▾</i></button>
+                ${S.menu === "steps" ? `<div class="ddmenu" role="listbox">${STEPS.map(s =>
+                  `<button type="button" role="option" class="dditem" data-steps="${s}" aria-selected="${s === d.steps}">${s} 步</button>`).join("")}</div>` : ""}
+              </div>
+            </div>
+          </div>
+          <div class="row"><span class="k">张数</span>
+            <div class="ctl"><div class="seg">${[1,2,3,4].map(b =>
+              `<button type="button" class="chipbtn" data-batch="${b}" aria-pressed="${b === d.batch}">${b}</button>`).join("")}</div>
+            </div>
+          </div>
+          <div class="row"><span class="k">种子</span>
+            <div class="ctl">
+              <input class="seedin" type="number" value="${d.seed}" aria-label="种子" ${off ? "disabled" : ""}>
+              <button type="button" class="ghost" id="reseed">换一个种子</button>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="send" ${off ? "disabled" : ""}>${S.content === "loading" ? "显影中" : "生成"}<span class="hint">⌘↵</span></button>
+      </div>`;
+  }
+
+  /* ── 台口：状态 + 开关 + 帧数；这里不放名字 ──────────────── */
+  function renderHead() {
+    const head = $("head");
+    const label = { ready: "就绪", stopped: "已停止", starting: "启动中", error: "异常" }[S.service];
+    const btn = S.service === "starting" ? "启动中…" : S.service === "ready" ? "停止服务" : "启动服务";
+    const hint = (S.service === "stopped" || S.service === "error") && S.content !== "empty"
+      ? `<span class="hhint">模型加载约十几秒</span>` : "";
+    const count = `<span>${String(FRAMES.length).padStart(2, "0")} 帧</span>`;
+    const em = S.service === "ready" ? "0" : "1";
+    head.innerHTML = `
+      <span class="hcell">${count}</span>
+      <span class="hbar">
+        <i class="led" data-s="${S.service}"></i>
+        <span class="hstate">${label}</span>
+        <span class="hsub">Qwen-Image 2.1</span>
+        ${hint}
+        <button type="button" class="swbtn" data-em="${em}" ${S.service === "starting" ? "disabled" : ""}>${btn}</button>
+      </span>`;
+  }
+
+  function renderAll() { renderRoll(); renderMatte(); renderColophon(); renderWork(); renderHead(); }
+
+  /* ── 交互 ─────────────────────────────────────────────── */
+  $("roll").addEventListener("click", e => {
+    const b = e.target.closest(".frame-btn");
+    if (!b) return;
+    S.sel = Number(b.dataset.i);
+    renderAll();
+  });
+
+  const slip = $("slip");
+  $("roll").addEventListener("mouseover", e => {
+    const b = e.target.closest(".frame-btn");
+    if (!b) return;
+    const f = FRAMES[Number(b.dataset.i)];
+    slip.innerHTML = `<div class="top"><span class="no">#${String(f.n).padStart(2, "0")}</span>
+        <span class="seal" data-on="1">${who(f)}</span></div>
+      <p class="p">${esc(f.prompt)}</p>
+      ${recordHTML([["尺寸",`${f.w}×${f.h}`],["步数",f.steps],["种子",f.seed],["张数",f.batch],["用时",f.secs+"s"]])}`;
+    slip.hidden = false;
+    const r = b.getBoundingClientRect();
+    const sw = slip.offsetWidth, sh = slip.offsetHeight;
+    let left = r.right + 8;
+    if (left + sw > innerWidth - 8) left = Math.max(8, r.left - sw - 8);
+    let top = Math.min(Math.max(8, r.top), innerHeight - sh - 8);
+    slip.style.left = left + "px";
+    slip.style.top = top + "px";
+  });
+  $("roll").addEventListener("mouseout", e => {
+    if (e.target.closest(".frame-btn")) slip.hidden = true;
+  });
+
+  $("matte").addEventListener("click", e => {
+    const img = e.target.closest(".stage-img");
+    if (img) { openLightbox(); return; }
+    const st = e.target.closest("[data-starter]");
+    if (st) {
+      S.draft.prompt = st.dataset.starter;
+      S.starter = st.dataset.starter;
+      renderWork();
+      const ta = document.querySelector("textarea.prompt");
+      if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+    }
+  });
+
+  $("work").addEventListener("click", e => {
+    const t = e.target;
+    if (t.closest("#ddbtn")) { S.menu = S.menu === "steps" ? null : "steps"; renderWork(); return; }
+    const r = t.closest("[data-ratio]");
+    if (r) { S.draft.ratio = r.dataset.ratio; S.menu = null; renderWork(); return; }
+    const s = t.closest("[data-scale]");
+    if (s) { S.draft.scale = Number(s.dataset.scale); renderWork(); return; }
+    const st = t.closest("[data-steps]");
+    if (st) { S.draft.steps = Number(st.dataset.steps); S.menu = null; renderWork(); return; }
+    const b = t.closest("[data-batch]");
+    if (b) { S.draft.batch = Number(b.dataset.batch); renderWork(); return; }
+    if (t.closest("#reseed")) { S.draft.seed = Math.floor(Math.random() * 1e6); renderWork(); return; }
+  });
+
+  $("work").addEventListener("input", e => {
+    if (e.target.matches("textarea.prompt")) {
+      if (S.content === "empty") S.starter = e.target.value;
+      else S.draft.prompt = e.target.value;
+    }
+    if (e.target.matches(".seedin")) S.draft.seed = Number(e.target.value) || 0;
+  });
+
+  /* 灯箱 */
+  function openLightbox() {
+    const f = FRAMES[S.sel];
+    const lb = $("lb");
+    lb.hidden = false;
+    lb.innerHTML = `
+      <img src="${IMG}${f.file}" alt="${esc(f.prompt)}">
+      <div class="lbbar">
+        <p class="verse">${esc(f.prompt)}</p>
+        ${recordHTML([["作者", who(f)], ["尺寸", `${f.w}×${f.h}`], ["步数", f.steps], ["种子", f.seed], ["用时", f.secs + "s"]])}
+        <div class="lbacts"><button type="button" id="lbuse">用这组参数</button><button type="button" id="lbclose">关闭</button></div>
+      </div>`;
+    lb.querySelector("#lbclose").onclick = closeLightbox;
+    lb.querySelector("#lbuse").onclick = () => {
+      S.draft.prompt = f.prompt;
+      S.draft.ratio = ratioOf(f.w, f.h);
+      S.draft.scale = scaleOf(f.w, f.h);
+      S.draft.steps = f.steps;
+      S.draft.seed = f.seed;
+      S.draft.batch = f.batch;
+      closeLightbox(); renderAll();
+    };
+    lb.querySelector("#lbclose").focus();
+  }
+  function closeLightbox() { $("lb").hidden = true; $("lb").innerHTML = ""; }
+  $("lb").addEventListener("click", e => { if (e.target === $("lb")) closeLightbox(); });
+
+  addEventListener("keydown", e => {
+    if (e.key !== "Escape") return;
+    if (!$("lb").hidden) return closeLightbox();
+    if (S.menu) { S.menu = null; renderWork(); }
+    slip.hidden = true;
+  });
+
+  /* 生成中的进度按真实节奏走（截图时用 hash 固定） */
+  let tick = null;
+  function startTicker() {
+    if (tick) { clearInterval(tick); tick = null; }
+    if (S.content !== "loading" || S.fixedPct) return;
+    tick = setInterval(() => {
+      S.pct = S.pct >= 96 ? 62 : Math.min(96, S.pct + 1);
+      const pend = document.querySelector(".pending");
+      if (pend) pend.style.setProperty("--p", S.pct + "%");
+      const bar = document.querySelector(".pbar");
+      if (bar) bar.style.setProperty("--p", S.pct + "%");
+    }, 900);
+  }
+
+  /* ── 直接用 hash 定态，方便截图 ────────────────────────────
+     #theme=light&w=900&content=loading&service=ready&menu=steps&pct=62&sel=0 */
+  function readHash() {
+    const raw = location.hash.replace(/^#/, "");
+    if (!raw) return;
+    const q = new URLSearchParams(raw);
+    if (q.has("theme")) S.theme = q.get("theme");
+    if (q.has("host")) S.host = q.get("host");
+    if (q.has("w")) S.w = Number(q.get("w"));
+    if (q.has("content")) S.content = q.get("content");
+    if (q.has("service")) S.service = q.get("service");
+    if (q.has("menu")) S.menu = q.get("menu") || null;
+    if (q.has("pct")) { S.pct = Number(q.get("pct")); S.fixedPct = true; }
+    if (q.has("sel")) S.sel = Number(q.get("sel"));
+    if (q.has("hover")) S.forceHover = Number(q.get("hover"));
+    if (q.has("lb")) S.forceLb = true;
+    if (q.get("content") === "empty") S.content = "empty";
+  }
+  readHash();
+  syncChrome();
+  renderAll();
+  startTicker();
+  if (S.forceHover != null) {
+    const el = document.querySelector('.frame-btn[data-i="' + S.forceHover + '"]');
+    if (el) { el.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); }
+  }
+  if (S.forceLb) openLightbox();
+  addEventListener("hashchange", () => { readHash(); syncChrome(); renderAll(); startTicker(); });
+})();
+</script>
+</body>
+</html>

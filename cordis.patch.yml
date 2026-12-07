@@ -1,0 +1,31 @@
+# image-gen —— 配置模板
+#
+# 这个文件随插件一起安装，config 里的值会写进 DSH 的 profile。
+# 下面都是占位值，装完后按你机器上的实际路径改。
+#
+# 关键字段：
+#   serverUrl    sd-server 的地址，插件通过 HTTP 与它通信
+#   outputDir    生成的 PNG 落盘目录（同时存 studio-state.json）
+#   serverBin    sd-server 可执行文件；留空则面板上的「启动服务」不可用，
+#                但可以连一个已经在跑的服务
+#   serverArgs   启动 sd-server 时传的参数，必须包含模型路径和监听地址
+- insert:
+    - id: image-gen
+      name: '@yinguobing/dsh-image-gen'
+      config:
+        serverUrl: http://127.0.0.1:8899
+        outputDir: /path/to/out/qwen-image
+        apiKey: ''
+        autoStart: false
+        serverBin: /path/to/sd-server
+        serverArgs:
+          - --diffusion-model
+          - /path/to/qwen_image_2.1_turbo_int8_convrot.safetensors
+          - --vae
+          - /path/to/qwen_image_2.1_vae_bf16.safetensors
+          - --llm
+          - /path/to/qwen3vl_8b_int8_convrot.safetensors
+          - --listen-ip
+          - 127.0.0.1
+          - --listen-port
+          - '8899'

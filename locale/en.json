@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Image workbench",
+    "description": "A sidebar workbench for the local Qwen-Image 2.1 server. You and the agent share one parameter draft and one gallery: either side can change prompt, size, steps, CFG and seed, and both see every result.",
+    "detail": "docs/DETAIL.md"
+  }
+}

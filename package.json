@@ -1,0 +1,51 @@
+{
+  "name": "@yinguobing/dsh-image-gen",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "图像生成：DeepSeek Harness 的本地生图工作台，人和 agent 共用一份参数草稿与一个图库。",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
+  },
+  "license": "MIT",
+  "author": "yinguobing",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yinguobing/dsh-image-gen.git"
+  },
+  "homepage": "https://github.com/yinguobing/dsh-image-gen#readme",
+  "bugs": {
+    "url": "https://github.com/yinguobing/dsh-image-gen/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "image-generation",
+    "qwen-image",
+    "stable-diffusion-cpp",
+    "local"
+  ]
+}

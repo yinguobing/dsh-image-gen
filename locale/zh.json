@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "图像生成",
+    "description": "本地 Qwen-Image 2.1 的侧栏工作台。你和 agent 共用一份参数草稿和一个图库：双方都能改提示词、尺寸、步数、CFG 和随机种子，谁出的图双方都看得到。",
+    "detail": "docs/DETAIL.md"
+  }
+}

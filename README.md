@@ -1,0 +1,89 @@
+# 图像生成 · dsh-image-gen
+
+DeepSeek Harness 右栏的本地生图工作台。**人和 agent 共用同一份参数草稿和同一个图库**——你调参数、点生成，或者让它调参数、替你生成，双方看到的永远是同一份状态。
+
+![截图](docs/screenshot.png)
+
+## 它解决什么
+
+本地跑 Qwen-Image 2.1 一般要开 ComfyUI，而节点图对人和 agent 都不友好：没有稳定的命令行，参数藏在一堆节点里，冷启动还慢。
+
+这个插件把引擎换成 [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) 的 `sd-server`（单进程、HTTP 接口），前端做成 DSH 的一个侧栏面板：
+
+- **图库**：每次生成是一条横向胶片，点任意一帧切主图
+- **题跋**：当前帧的提示词（楷体）、完整参数、作者印
+- **控制台**：提示词、比例、分辨率、步数、种子、张数
+- **服务**：面板自己启停 `sd-server`，不常驻
+
+## 人机协作
+
+不是"AI 帮你生图"，是两边共用一个工作台：
+
+| 方向 | 机制 |
+|---|---|
+| 你改参数 → agent 读 | `image_history` 返回当前草稿 |
+| agent 改参数 → 你的面板 | 草稿是同一份，面板每秒同步，那行印会显示最后是谁改的 |
+| 你出图 → agent 读 | `image_history` 里有每一帧，带 `who: human` |
+| agent 出图 → 你看见 | 新帧出现在胶片条，带 `AI` 印 |
+
+## 安装
+
+需要先有 `sd-server` 和 Qwen-Image 2.1 的权重。
+
+```bash
+# 从本地目录
+dsh plugin add /path/to/dsh-image-gen
+
+# 或从 GitHub（装好后在「插件」页启用）
+dsh plugin add github:yinguobing/dsh-image-gen
+```
+
+也可以直接在 DSH 的 **插件 → 添加插件** 里选目录。
+
+## 配置
+
+装完后在 profile 的 patch 里改 `config`（见 [cordis.patch.yml](cordis.patch.yml)，里面有逐字段注释）：
+
+```yaml
+config:
+  serverUrl: http://127.0.0.1:8899   # sd-server 地址
+  outputDir: /path/to/out            # 图片落盘目录
+  serverBin: /path/to/sd-server      # 留空则不能从面板启停
+  serverArgs: [...]                  # 模型路径与监听参数
+```
+
+`serverArgs` 至少要包含三个模型文件：
+
+```
+--diffusion-model  qwen_image_2.1_turbo_int8_convrot.safetensors
+--vae              qwen_image_2.1_vae_bf16.safetensors
+--llm              qwen3vl_8b_int8_convrot.safetensors
+```
+
+## agent 能用的三个工具
+
+| 工具 | 作用 |
+|---|---|
+| `image_generate` | 用当前草稿出图，可只对本次调用覆盖字段 |
+| `image_set_params` | 改共享草稿（你在面板上立刻能看到） |
+| `image_history` | 读草稿和最近的帧，包括你在面板里发起的那部分 |
+
+## 设计
+
+界面不是套模板做的。完整的设计计划和取舍记在两份文档里：
+
+- [design/NOTES.md](design/NOTES.md) —— 第一版：一条卷、一张稿、两个人
+- [design/NOTES-v2.md](design/NOTES-v2.md) —— 第二版：把服务提成台口，解决"两行标题"
+
+可以直接打开原型看：`design/preview-v2.html`（单文件，带状态开关）。
+
+## 已知限制
+
+- 只支持文生图。参考图编辑（`sd-server -r`）还没接，需要先确认文本编码器里带不带视觉塔
+- 图库按会话隔离，不跨会话共享
+- 进度百分比由客户端按任务取最大值保证单调——服务端各阶段上报口径不一致
+- 默认走 Turbo 的 8 步 / CFG 1.0 调度，换权重需要同步改 `index.js` 里的 sigma 表
+
+## 许可
+
+插件代码 MIT。Qwen-Image 2.1 的权重另有其许可（Qwen Research License），生出来的图的使用范围以那个为准。
