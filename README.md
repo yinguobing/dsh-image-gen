@@ -57,56 +57,36 @@ DeepSeek Harness 右栏的本地生图工作台。**人和 agent 共用同一份
 
 ## 安装
 
-需要先有 `sd-server` 和 Qwen-Image 2.1 的权重。
+这个插件是 [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) 的前端，
+**采样、显存调度、视觉编码都在引擎里**。装插件之前先有一个能跑的 `sd-server`。
+
+引擎的部署（CUDA 环境、编译、权重、视觉塔、显存预算）写在 **[docs/ENGINE.md](docs/ENGINE.md)**。
 
 ```bash
-# 从本地目录
-dsh plugin add /path/to/dsh-image-gen
-
-# 或从 GitHub（装好后在「插件」页启用）
+# 引擎跑起来了，再装插件
 dsh plugin add github:yinguobing/dsh-image-gen
 ```
 
-也可以直接在 DSH 的 **插件 → 添加插件** 里选目录。
+也可以从本地目录装，或在 DSH 的 **插件 → 添加插件** 里选目录。
 
 ## 配置
 
-装完后在 profile 的 patch 里改 `config`（见 [cordis.patch.yml](cordis.patch.yml)，里面有逐字段注释）：
-
-```yaml
-config:
-  serverUrl: http://127.0.0.1:8899   # sd-server 地址
-  outputDir: /path/to/out            # 图片落盘目录
-  serverBin: /path/to/sd-server      # 留空则不能从面板启停
-  serverArgs: [...]                  # 模型路径与监听参数
-```
-
-**两种配置方式，后者优先**：
+插件只需要知道引擎在哪、图存哪。两个来源，后者优先：
 
 1. 随插件来的 `cordis.patch.yml`（装了什么就是什么）
-2. `~/.config/dsh-image-gen.json` —— 机器相关的路径写这里，换机器不用改仓库：
+2. `~/.config/dsh-image-gen.json` —— 机器相关的路径写这里，换机器不用改仓库
 
 ```json
 {
   "outputDir": "/path/to/out/qwen-image",
   "serverBin": "/opt/qwen-image/sd-server",
-  "serverArgs": ["--diffusion-model", "...", "--vae", "...", "--llm", "..."]
+  "serverArgs": ["--diffusion-model", "...", "--vae", "...", "--llm", "...", "--max-vram", "cuda0=20"]
 }
 ```
 
-`serverArgs` 至少要包含三个模型文件：
-
-```
---diffusion-model  qwen_image_2.1_turbo_int8_convrot.safetensors
---vae              qwen_image_2.1_vae_bf16.safetensors
---llm              qwen3vl_8b_int8_convrot.safetensors
---max-vram         cuda0=20      # 显存预算，见下
-```
-
-`--max-vram` 不是可选项。24G 卡上（24.5G 报数，桌面占约 1G）Qwen-Image 2.1 int8 的
-权重就要 15.9G，VAE 解码阶段偶发 `CUDA error: out of memory`，而 ggml 在分配失败时
-**直接 abort**，服务进程自杀、`core dump` 十几 G。给它一个 20G 的预算后，运行时会在
-超限时降级搬运而不是硬分配——实测采样速度不变（11.2s / 8 步），VAE 解码 1.9s。
+- `serverUrl`：sd-server 地址，默认 `http://127.0.0.1:8899`
+- `serverBin`：留空则面板不能启停服务，但可以连一个自己起的
+- `serverArgs`：**原样转给引擎**。`--max-vram` 和 `--llm_vision` 的含义见 ENGINE.md
 
 ## agent 能用的三个工具
 
@@ -149,22 +129,17 @@ config:
 
 ## 参考图编辑
 
-面板上「提示词」左边的图片按钮可以挂一张参考图，生成时它会作为 `ref_images` 传给模型，
-提示词写成「把这张照片改成…」即可。
+面板上「生成 / 编辑」是两个模式。编辑模式要一张参考图，提示词变成「把这张照片改成…」。
+两种进入方式：
 
-前提是服务启动时带 `--llm_vision`。ComfyUI 那套权重把视觉塔和语言模型打包在一个文件里，
-张量名是 `model.visual.*`，而 sd.cpp 找的是 `text_encoders.llm.visual.*` —— 直接喂同一个文件会报
-`not in model metadata`。用仓库里的脚本抽一次即可：
+- 看着某一帧点「编辑」——自动把它带进来
+- 点开大图，选「拿这张继续改」——用来改别的帧
 
-```bash
-python3 tools/extract-vision.py \
-  ~/ComfyUI/models/text_encoders/qwen3vl_8b_int8_convrot.safetensors
-# 351 个视觉张量 → qwen3vl_8b_vision_bf16.safetensors (1.10 GB)
-```
+编辑需要引擎带 `--llm_vision`（视觉塔）。**那是引擎侧的事，不在插件里**：
+ComfyUI 的打包权重张量名和 sd.cpp 期望的不一致，要先拆一次，见
+[docs/ENGINE.md § 四](docs/ENGINE.md)。
 
-注意：只用 `--llm` 做文生图时这些张量会被跳过，所以这个坑在加上编辑功能之前不会暴露。
-
-agent 侧对应的是 `image_generate({ refImagePath: '/path/to/photo.png' })`。
+agent 侧对应 `image_generate({ refImagePath })` 或 `image_set_params({ mode: 'edit', refImagePath })`。
 
 ## 已知限制
 
