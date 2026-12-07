@@ -16,7 +16,8 @@
     "locale/*.json",
     "docs",
     "icon.svg",
-    "prompts"
+    "prompts",
+    "tools"
   ],
   "dsh": {
     "bundle": {

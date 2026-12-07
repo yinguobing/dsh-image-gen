@@ -8,7 +8,7 @@
 import { spawn } from 'node:child_process'
 import { closeSync, openSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -32,6 +32,7 @@ const SIZES = {
 const DEFAULT_DRAFT = {
   prompt: '',
   negativePrompt: '',
+  refImage: '',
   width: 1024,
   height: 1024,
   steps: 8,
@@ -359,6 +360,12 @@ export function apply(ctx, config = {}) {
   const submit = async (sessionId, who, overrides) => {
     const entry = stateOf(sessionId)
     const draft = { ...entry.draft, ...overrides }
+    // 工具可以直接给一个图片路径做这一次的参考图，不进草稿
+    let refBytes
+    if (typeof overrides.refImagePath === 'string' && overrides.refImagePath !== '') {
+      refBytes = await readFile(overrides.refImagePath)
+    }
+    delete draft.refImagePath
     if (typeof draft.prompt !== 'string' || draft.prompt.trim() === '') {
       throw new Error('prompt is empty')
     }
@@ -377,6 +384,13 @@ export function apply(ctx, config = {}) {
       },
       output_format: 'png',
       preview: 'none',
+    }
+    // 参考图存在磁盘上，提交时才读并转 base64：状态文件里只留一个相对路径。
+    if (refBytes !== undefined) {
+      body.ref_images = [refBytes.toString('base64')]
+    } else if (draft.refImage) {
+      const bytes = await readFile(join(outputDir, draft.refImage))
+      body.ref_images = [bytes.toString('base64')]
     }
     const accepted = await call('/sdcpp/v1/img_gen', { method: 'POST', body: JSON.stringify(body) })
     const id = accepted.id ?? accepted.job_id ?? accepted.jobId
@@ -402,7 +416,9 @@ export function apply(ctx, config = {}) {
     const next = { ...entry.draft }
     for (const field of Object.keys(DEFAULT_DRAFT)) {
       if (patch[field] === undefined || patch[field] === null) continue
-      if (field === 'prompt' || field === 'negativePrompt') next[field] = String(patch[field])
+      if (field === 'prompt' || field === 'negativePrompt' || field === 'refImage') {
+        next[field] = String(patch[field])
+      }
       else next[field] = Number(patch[field])
     }
     entry.draft = next
@@ -435,6 +451,39 @@ export function apply(ctx, config = {}) {
   const route = (path, methods, handler) => routeOn(ctx, path, methods, handler)
 
   const sessionFrom = url => url.searchParams.get('session') ?? 'default'
+
+  route('/api/qwenImage.ref', ['POST', 'DELETE'], async ({ url, body }) => {
+    const sessionId = sessionFrom(url)
+    if (body?.clear === true) {
+      const draft = merge(sessionId, { refImage: '' }, 'human')
+      return { draft }
+    }
+    const dataUrl = String(body?.dataUrl ?? '')
+    const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl)
+    if (match == null) throw new Error('只接受 png / jpeg / webp 的 data URL')
+    const bytes = Buffer.from(match[2], 'base64')
+    if (bytes.length > 12 * 1024 * 1024) throw new Error('参考图不能超过 12 MB')
+    const ext = match[1] === 'jpeg' ? 'jpg' : match[1]
+    const name = createHash('sha1').update(bytes).digest('hex').slice(0, 16)
+    await mkdir(join(outputDir, 'refs'), { recursive: true })
+    await writeFile(join(outputDir, 'refs', `${name}.${ext}`), bytes)
+    const draft = merge(sessionId, { refImage: `refs/${name}.${ext}` }, 'human')
+    return { draft }
+  })
+
+  // 面板要显示缩略图，重新打开时也得能取回来
+  route('/api/qwenImage.refData', ['GET'], async ({ url }) => {
+    const draft = sessions.get(sessionFrom(url))?.draft ?? {}
+    if (!draft.refImage) return { found: false }
+    try {
+      const bytes = await readFile(join(outputDir, draft.refImage))
+      const ext = draft.refImage.split('.').pop()
+      return { found: true, mime: ext === 'jpg' ? 'image/jpeg' : `image/${ext}`,
+        b64: bytes.toString('base64') }
+    } catch {
+      return { found: false }
+    }
+  })
 
   route('/api/qwenImage.state', ['GET'], ({ url }) => view(sessionFrom(url)))
   route('/api/qwenImage.draft', ['POST'], ({ url, body }) => {
@@ -562,6 +611,7 @@ export function apply(ctx, config = {}) {
     name: 'image_generate',
     description:
       'Generate an image with the local Qwen-Image 2.1 model using the session draft, optionally overriding fields for this call only. '
+      + 'Pass refImagePath to edit an existing image instead of generating from scratch. '
       + 'The result appears in the image workbench panel that the human sees, together with the parameters used.',
     parameters: {
       type: 'object',
@@ -575,6 +625,7 @@ export function apply(ctx, config = {}) {
         cfg: { type: 'number', description: 'Text guidance scale. The Turbo schedule expects 1.' },
         seed: { type: 'number', description: 'Random seed; -1 picks one.' },
         batch: { type: 'number', description: 'How many images to render (1-4).' },
+        refImagePath: { type: 'string', description: 'Local path to an image to edit; overrides the draft reference image for this call only.' },
       },
     },
     output: { schema: resultSchema, render: renderResult },

@@ -27,6 +27,10 @@
           - /path/to/qwen3vl_8b_int8_convrot.safetensors
           # 显存预算：超出就降级搬运，而不是分配失败直接 abort。
           # 没有它，24G 卡在 VAE 解码阶段会偶发 CUDA out of memory 并让进程自杀。
+          # 编辑参考图时才需要：从同一个 safetensors 抽出的视觉塔，
+          # 用 tools/extract-vision.py 生成，不抽的话只能文生图。
+          - --llm_vision
+          - /path/to/qwen3vl_8b_vision_bf16.safetensors
           - --max-vram
           - cuda0=20
           - --listen-ip

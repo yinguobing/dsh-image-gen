@@ -147,10 +147,29 @@ config:
 
 可以直接打开原型看：`design/preview-v2.html`（单文件，带状态开关）。
 
+## 参考图编辑
+
+面板上「提示词」左边的图片按钮可以挂一张参考图，生成时它会作为 `ref_images` 传给模型，
+提示词写成「把这张照片改成…」即可。
+
+前提是服务启动时带 `--llm_vision`。ComfyUI 那套权重把视觉塔和语言模型打包在一个文件里，
+张量名是 `model.visual.*`，而 sd.cpp 找的是 `text_encoders.llm.visual.*` —— 直接喂同一个文件会报
+`not in model metadata`。用仓库里的脚本抽一次即可：
+
+```bash
+python3 tools/extract-vision.py \
+  ~/ComfyUI/models/text_encoders/qwen3vl_8b_int8_convrot.safetensors
+# 351 个视觉张量 → qwen3vl_8b_vision_bf16.safetensors (1.10 GB)
+```
+
+注意：只用 `--llm` 做文生图时这些张量会被跳过，所以这个坑在加上编辑功能之前不会暴露。
+
+agent 侧对应的是 `image_generate({ refImagePath: '/path/to/photo.png' })`。
+
 ## 已知限制
 
-- 只支持文生图。参考图编辑（`sd-server -r`）还没接，需要先确认文本编码器里带不带视觉塔
 - 图库按会话隔离，不跨会话共享
+- 参考图一次一张，多图参考（多张 `ref_images`）没做 UI
 - 进度百分比由客户端按任务取最大值保证单调——服务端各阶段上报口径不一致
 - 默认走 Turbo 的 8 步 / CFG 1.0 调度，换权重需要同步改 `index.js` 里的 sigma 表
 

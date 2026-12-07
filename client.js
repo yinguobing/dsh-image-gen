@@ -86,6 +86,34 @@ window.__ModuleLoader__.load({
 
     const blobCache = new Map()
 
+    /** 参考图按草稿里的相对路径取一次，转成 blob URL 缓存。 */
+    function useRefSrc(path, sessionId) {
+      const [src, setSrc] = React.useState(null)
+      React.useEffect(() => {
+        if (!path) { setSrc(null); return undefined }
+        const key = `ref:${path}`
+        const cached = blobCache.get(key)
+        if (cached !== undefined) { setSrc(cached); return undefined }
+        let alive = true
+        void (async () => {
+          try {
+            const payload = await call(`qwenImage.refData?session=${encodeURIComponent(sessionId)}`)
+            if (!payload.found) return
+            const binary = atob(payload.b64)
+            const bytes = new Uint8Array(binary.length)
+            for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
+            const url = URL.createObjectURL(new Blob([bytes], { type: payload.mime }))
+            blobCache.set(key, url)
+            if (alive) setSrc(url)
+          } catch {
+            if (alive) setSrc(null)
+          }
+        })()
+        return () => { alive = false }
+      }, [path, sessionId])
+      return src
+    }
+
     function useImageSrc(key) {
       const [src, setSrc] = React.useState(() => blobCache.get(key) ?? null)
       React.useEffect(() => {
@@ -314,6 +342,8 @@ window.__ModuleLoader__.load({
         color:var(--qt-muted); cursor:pointer;
       }
       .qt-mini svg { display:block }
+      .qt-refpick { cursor:pointer }
+      .qt-refthumb { width:18px; height:18px; object-fit:cover; display:block; outline:1px solid var(--qt-hairline) }
       .qt-mini:hover:not([disabled]) { color:var(--qt-ink) }
       .qt-mini[disabled] { opacity:.4; cursor:default }
       .qt-mini[data-done="1"] { color:var(--qt-eye); opacity:1 }
@@ -700,6 +730,22 @@ window.__ModuleLoader__.load({
         }
       }, [])
 
+      const refSrc = useRefSrc(state.draft?.refImage ?? '', sessionRef.current)
+
+      const pickRef = event => {
+        const file = event.target.files?.[0]
+        event.target.value = ''
+        if (file == null) return
+        if (file.size > 12 * 1024 * 1024) { setError('参考图不能超过 12 MB'); return }
+        const reader = new FileReader()
+        reader.onload = () => {
+          void act('qwenImage.ref', { dataUrl: String(reader.result) }, '添加参考图')
+        }
+        reader.readAsDataURL(file)
+      }
+
+      const clearRef = () => { void act('qwenImage.ref', { clear: true }, '移除参考图') }
+
       const askRewrite = async () => {
         if (rewriting) return
         setRewriting(true); setError(null)
@@ -829,6 +875,26 @@ window.__ModuleLoader__.load({
                       fill: 'currentColor',
                       d: 'M12.6 10.4C12.9 11.7 13.4 12.2 14.7 12.5C13.4 12.8 12.9 13.3 12.6 14.6C12.3 13.3 11.8 12.8 10.5 12.5C11.8 12.2 12.3 11.7 12.6 10.4Z',
                     }))),
+                  h('label', {
+                    className: 'qt-mini qt-refpick',
+                    'data-tip': state.draft?.refImage ? '更换参考图' : '添加参考图',
+                    'aria-label': '添加参考图',
+                  },
+                    refSrc == null
+                      ? h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': 'true' },
+                        h('rect', { x: 1.6, y: 2.6, width: 12.8, height: 10.8, rx: 1.4, fill: 'none', stroke: 'currentColor', strokeWidth: 1.3 }),
+                        h('circle', { cx: 5.6, cy: 6.4, r: 1.25, fill: 'currentColor' }),
+                        h('path', { d: 'M2.4 11.6 L6.2 8.2 L9.2 10.8 L11.4 8.9 L13.6 11.6', fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, strokeLinejoin: 'round' }))
+                      : h('img', { src: refSrc, alt: '参考图', className: 'qt-refthumb' }),
+                    h('input', {
+                      type: 'file', accept: 'image/png,image/jpeg,image/webp',
+                      style: { display: 'none' }, onChange: pickRef,
+                    })),
+                  state.draft?.refImage ? h('button', {
+                    type: 'button', className: 'qt-mini', 'data-tip': '移除参考图', 'aria-label': '移除参考图',
+                    onClick: clearRef,
+                  }, h('svg', { viewBox: '0 0 16 16', width: 12, height: 12, 'aria-hidden': 'true' },
+                    h('path', { d: 'M4 4 L12 12 M12 4 L4 12', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' }))) : null,
                   h('span', null, '提示词'),
                   h('span', { className: 'qt-note' },
                     h('span', { className: 'qt-seal', 'data-on': '1', style: { width: 15, height: 15, fontSize: 9 } },
