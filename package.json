@@ -15,7 +15,8 @@
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
-    "icon.svg"
+    "icon.svg",
+    "prompts"
   ],
   "dsh": {
     "bundle": {
