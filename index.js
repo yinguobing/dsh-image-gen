@@ -6,6 +6,8 @@
  * images in memory so the panel can show them.
  */
 import { spawn } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -38,18 +40,28 @@ const MAX_JOBS = 40
 const POLL_MS = 700
 
 export function apply(ctx, config = {}) {
-  const base = String(config.serverUrl ?? 'http://127.0.0.1:8899').replace(/\/+$/, '')
-  const outputDir = String(config.outputDir ?? join(process.cwd(), 'out', 'qwen-image'))
-  const apiKey = String(config.apiKey ?? '')
+  // 机器相关的路径不适合写进随仓库发布的 patch：允许 ~/.config 覆盖它。
+  const localConfig = (() => {
+    try {
+      return JSON.parse(readFileSync(join(homedir(), '.config', 'dsh-image-gen.json'), 'utf8'))
+    } catch {
+      return {}
+    }
+  })()
+  const setting = key => localConfig[key] ?? config[key]
+
+  const base = String(setting('serverUrl') ?? 'http://127.0.0.1:8899').replace(/\/+$/, '')
+  const outputDir = String(setting('outputDir') ?? join(process.cwd(), 'out', 'qwen-image'))
+  const apiKey = String(setting('apiKey') ?? '')
 
   // ------------------------------------------------------------ sd-server 进程
   //
   // 面板上的「启动」按钮要按需拉起 sd-server。启动参数全部来自配置，
   // 插件不猜任何路径；进程是宿主进程的子进程，插件卸载时一并收掉。
 
-  const serverBin = String(config.serverBin ?? '')
-  const serverArgs = Array.isArray(config.serverArgs) ? config.serverArgs.map(String) : []
-  const autoStart = config.autoStart === true
+  const serverBin = String(setting('serverBin') ?? '')
+  const serverArgs = Array.isArray(setting('serverArgs')) ? setting('serverArgs').map(String) : []
+  const autoStart = setting('autoStart') === true
 
   let child
   let serverError
@@ -531,6 +543,9 @@ export function apply(ctx, config = {}) {
         additionalProperties: false,
         properties: {
           draft: { type: 'object', additionalProperties: true },
+          draftBy: { type: 'string' },
+          promptBy: { type: 'string' },
+          server: { type: 'object', additionalProperties: true },
           jobs: { type: 'array', items: { type: 'object', additionalProperties: true } },
         },
         required: ['draft', 'jobs'],

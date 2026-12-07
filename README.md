@@ -52,6 +52,19 @@ config:
   serverArgs: [...]                  # 模型路径与监听参数
 ```
 
+**两种配置方式，后者优先**：
+
+1. 随插件来的 `cordis.patch.yml`（装了什么就是什么）
+2. `~/.config/dsh-image-gen.json` —— 机器相关的路径写这里，换机器不用改仓库：
+
+```json
+{
+  "outputDir": "/path/to/out/qwen-image",
+  "serverBin": "/opt/qwen-image/sd-server",
+  "serverArgs": ["--diffusion-model", "...", "--vae", "...", "--llm", "..."]
+}
+```
+
 `serverArgs` 至少要包含三个模型文件：
 
 ```
