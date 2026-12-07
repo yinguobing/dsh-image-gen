@@ -32,6 +32,7 @@ const SIZES = {
 const DEFAULT_DRAFT = {
   prompt: '',
   negativePrompt: '',
+  mode: 'generate',
   refImage: '',
   width: 1024,
   height: 1024,
@@ -369,6 +370,9 @@ export function apply(ctx, config = {}) {
     if (typeof draft.prompt !== 'string' || draft.prompt.trim() === '') {
       throw new Error('prompt is empty')
     }
+    if (draft.mode === 'edit' && !draft.refImage) {
+      throw new Error('编辑模式需要一张参考图')
+    }
     const body = {
       prompt: draft.prompt,
       negative_prompt: draft.negativePrompt ?? '',
@@ -416,7 +420,7 @@ export function apply(ctx, config = {}) {
     const next = { ...entry.draft }
     for (const field of Object.keys(DEFAULT_DRAFT)) {
       if (patch[field] === undefined || patch[field] === null) continue
-      if (field === 'prompt' || field === 'negativePrompt' || field === 'refImage') {
+      if (field === 'prompt' || field === 'negativePrompt' || field === 'refImage' || field === 'mode') {
         next[field] = String(patch[field])
       }
       else next[field] = Number(patch[field])
@@ -639,14 +643,35 @@ export function apply(ctx, config = {}) {
   ctx.tools.register({
     name: 'image_set_params',
     description:
-      'Change the shared image draft. The human sees every change in the workbench panel, and their next Generate click uses it.',
-    parameters: { type: 'object', additionalProperties: false, properties: numericOrString },
+      'Change the shared image draft. The human sees every change in the workbench panel, and their next Generate click uses it. '
+      + 'The draft has two modes: generate (text to image) and edit (reference image plus an instruction).',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        ...numericOrString,
+        mode: { type: 'string', enum: ['generate', 'edit'], description: 'Switch the shared draft between generation and reference-image editing.' },
+        refImagePath: { type: 'string', description: 'Attach a local image as the shared draft reference image (switches the draft to edit mode).' },
+      },
+    },
     output: {
       schema: { type: 'object', additionalProperties: true },
       render: (args, value) => [{ type: 'text', text: `draft: ${JSON.stringify(value)}` }],
     },
     async execute(args, exec) {
-      return merge(sessionOf(exec), args ?? {}, 'ai')
+      const patch = { ...(args ?? {}) }
+      // 参考图存进 outputDir/refs，草稿里只留相对路径，和面板上传走同一条规则。
+      if (typeof patch.refImagePath === 'string' && patch.refImagePath !== '') {
+        const bytes = await readFile(patch.refImagePath)
+        const ext = patch.refImagePath.split('.').pop().toLowerCase()
+        const name = createHash('sha1').update(bytes).digest('hex').slice(0, 16)
+        await mkdir(join(outputDir, 'refs'), { recursive: true })
+        await writeFile(join(outputDir, 'refs', `${name}.${ext}`), bytes)
+        patch.refImage = `refs/${name}.${ext}`
+        patch.mode = 'edit'
+      }
+      delete patch.refImagePath
+      return merge(sessionOf(exec), patch, 'ai')
     },
   })
 

@@ -342,8 +342,33 @@ window.__ModuleLoader__.load({
         color:var(--qt-muted); cursor:pointer;
       }
       .qt-mini svg { display:block }
-      .qt-refpick { cursor:pointer }
-      .qt-refthumb { width:18px; height:18px; object-fit:cover; display:block; outline:1px solid var(--qt-hairline) }
+      /* 模式开关：两个词，选中者墨色 + 底线 */
+      .qt-modes { display:flex; gap:16px; margin-bottom:10px; border-bottom:1px solid var(--qt-rule) }
+      .qt-mode {
+        position:relative; border:0; background:transparent; padding:0 0 8px; cursor:pointer;
+        font:400 12.5px/1 var(--qt-f-hei); color:var(--qt-muted);
+      }
+      .qt-mode[data-on="1"] { color:var(--qt-ink) }
+      .qt-mode[data-on="1"]::after {
+        content:''; position:absolute; left:0; right:0; bottom:-1px; height:2px; background:var(--qt-ink);
+      }
+      /* 参考图槽：编辑模式的第一个对象，不是提示词的附属 */
+      .qt-refrow { display:flex; align-items:center; gap:11px; margin-bottom:11px }
+      .qt-refwell {
+        position:relative; width:56px; height:56px; flex:0 0 auto; cursor:pointer;
+        display:flex; align-items:center; justify-content:center;
+        border:1px solid var(--qt-hairline); background:var(--qt-matte); overflow:hidden;
+      }
+      .qt-refwell:hover { border-color:var(--qt-muted) }
+      .qt-refwell img { width:100%; height:100%; object-fit:cover; display:block }
+      .qt-refwell .qt-plus { font:300 20px/1 var(--qt-f-hei); color:var(--qt-muted) }
+      .qt-refacts { display:flex; flex-direction:column; gap:7px; min-width:0 }
+      .qt-refacts > span { font:300 11px/1.4 var(--qt-f-hei); color:var(--qt-muted) }
+      .qt-mini-text {
+        align-self:flex-start; border:0; background:transparent; padding:0; cursor:pointer;
+        font:400 11px/1 var(--qt-f-hei); color:var(--qt-muted);
+      }
+      .qt-mini-text:hover { color:var(--qt-ink); text-decoration:underline; text-underline-offset:3px }
       .qt-mini:hover:not([disabled]) { color:var(--qt-ink) }
       .qt-mini[disabled] { opacity:.4; cursor:default }
       .qt-mini[data-done="1"] { color:var(--qt-eye); opacity:1 }
@@ -684,7 +709,9 @@ window.__ModuleLoader__.load({
       const currentRatio = ratioOf(field('width', 1024), field('height', 1024))
       const currentScale = scaleOf(field('width', 1024), field('height', 1024))
       const [pw, ph] = sizeFor(currentRatio, currentScale)
+      const edit = (state.draft?.mode ?? 'generate') === 'edit'
       const canSend = ready && !busy && running == null && prompt.trim() !== ''
+        && (!edit || Boolean(state.draft?.refImage))
       const rawPct = jobPct(running)
       // 服务端在各阶段上报的口径不一致（解码阶段 pass 会归零），
       // 界面上的进度按惯例只增不减，直接对每个任务记住最大值。
@@ -857,53 +884,57 @@ window.__ModuleLoader__.load({
             ),
 
             h('div', { className: 'qt-work', 'data-off': ready ? '0' : '1' },
-              h('div', { className: 'qt-console' },
-                h('div', { className: 'qt-draft' },
-                  h('button', {
-                    type: 'button', className: 'qt-mini',
-                    disabled: rewriting || !ready || prompt.trim() === '',
-                    'data-done': rewriting ? '1' : '0',
-                    'data-tip': rewriting ? '已交给 AI，等它写回' : '一键优化提示词',
-                    'aria-label': '一键优化提示词',
-                    onClick: () => { void askRewrite() },
-                  }, h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': 'true' },
-                    h('path', {
-                      fill: 'currentColor',
-                      d: 'M7 1.4C7.6 4.3 8.6 5.3 11.5 5.9C8.6 6.5 7.6 7.5 7 10.4C6.4 7.5 5.4 6.5 2.5 5.9C5.4 5.3 6.4 4.3 7 1.4Z',
-                    }),
-                    h('path', {
-                      fill: 'currentColor',
-                      d: 'M12.6 10.4C12.9 11.7 13.4 12.2 14.7 12.5C13.4 12.8 12.9 13.3 12.6 14.6C12.3 13.3 11.8 12.8 10.5 12.5C11.8 12.2 12.3 11.7 12.6 10.4Z',
-                    }))),
-                  h('label', {
-                    className: 'qt-mini qt-refpick',
-                    'data-tip': state.draft?.refImage ? '更换参考图' : '添加参考图',
-                    'aria-label': '添加参考图',
-                  },
-                    refSrc == null
-                      ? h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': 'true' },
-                        h('rect', { x: 1.6, y: 2.6, width: 12.8, height: 10.8, rx: 1.4, fill: 'none', stroke: 'currentColor', strokeWidth: 1.3 }),
-                        h('circle', { cx: 5.6, cy: 6.4, r: 1.25, fill: 'currentColor' }),
-                        h('path', { d: 'M2.4 11.6 L6.2 8.2 L9.2 10.8 L11.4 8.9 L13.6 11.6', fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, strokeLinejoin: 'round' }))
-                      : h('img', { src: refSrc, alt: '参考图', className: 'qt-refthumb' }),
-                    h('input', {
-                      type: 'file', accept: 'image/png,image/jpeg,image/webp',
-                      style: { display: 'none' }, onChange: pickRef,
-                    })),
-                  state.draft?.refImage ? h('button', {
-                    type: 'button', className: 'qt-mini', 'data-tip': '移除参考图', 'aria-label': '移除参考图',
-                    onClick: clearRef,
-                  }, h('svg', { viewBox: '0 0 16 16', width: 12, height: 12, 'aria-hidden': 'true' },
-                    h('path', { d: 'M4 4 L12 12 M12 4 L4 12', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' }))) : null,
-                  h('span', null, '提示词'),
-                  h('span', { className: 'qt-note' },
-                    h('span', { className: 'qt-seal', 'data-on': '1', style: { width: 15, height: 15, fontSize: 9 } },
-                      who({ who: state.promptBy ?? state.draftBy })),
-                    (state.promptBy ?? state.draftBy) === 'ai' ? 'AI 改过' : '你改过')),
-                ),
+                h('div', { className: 'qt-console' },
+                  // 生成与编辑是两种模式：编辑要一张参考图，提示词变成指令。
+                  h('div', { className: 'qt-modes' },
+                    ['generate', 'edit'].map(mode => h('button', {
+                      type: 'button', className: 'qt-mode', key: mode,
+                      'data-on': (state.draft?.mode ?? 'generate') === mode ? '1' : '0',
+                      onClick: () => { void push({ mode }) },
+                    }, mode === 'generate' ? '生成' : '编辑'))),
+
+                  edit ? h('div', { className: 'qt-refrow' },
+                    h('label', { className: 'qt-refwell', 'data-tip': refSrc ? '更换参考图' : '放入一张图' },
+                      refSrc == null
+                        ? h('span', { className: 'qt-plus' }, '＋')
+                        : h('img', { src: refSrc, alt: '参考图' }),
+                      h('input', {
+                        type: 'file', accept: 'image/png,image/jpeg,image/webp',
+                        style: { display: 'none' }, onChange: pickRef,
+                      })),
+                    h('div', { className: 'qt-refacts' },
+                      h('span', null, refSrc ? '参考图已就位' : '放入一张要修改的图'),
+                      refSrc ? h('button', {
+                        type: 'button', className: 'qt-mini-text', onClick: clearRef,
+                      }, '移除') : null)) : null,
+
+                  h('div', { className: 'qt-draft' },
+                    h('button', {
+                      type: 'button', className: 'qt-mini',
+                      disabled: rewriting || !ready || prompt.trim() === '',
+                      'data-done': rewriting ? '1' : '0',
+                      'data-tip': rewriting ? '已交给 AI，等它写回' : '一键优化提示词',
+                      'aria-label': '一键优化提示词',
+                      onClick: () => { void askRewrite() },
+                    }, h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': 'true' },
+                      h('path', {
+                        fill: 'currentColor',
+                        d: 'M7 1.4C7.6 4.3 8.6 5.3 11.5 5.9C8.6 6.5 7.6 7.5 7 10.4C6.4 7.5 5.4 6.5 2.5 5.9C5.4 5.3 6.4 4.3 7 1.4Z',
+                      }),
+                      h('path', {
+                        fill: 'currentColor',
+                        d: 'M12.6 10.4C12.9 11.7 13.4 12.2 14.7 12.5C13.4 12.8 12.9 13.3 12.6 14.6C12.3 13.3 11.8 12.8 10.5 12.5C11.8 12.2 12.3 11.7 12.6 10.4Z',
+                      }))),
+                    h('span', null, edit ? '编辑指令' : '提示词'),
+                    h('span', { className: 'qt-note' },
+                      h('span', { className: 'qt-seal', 'data-on': '1', style: { width: 15, height: 15, fontSize: 9 } },
+                        who({ who: state.promptBy ?? state.draftBy })),
+                      (state.promptBy ?? state.draftBy) === 'ai' ? 'AI 改过' : '你改过')),
+                  ),
                 h('div', { className: 'qt-promptwrap' },
                   h('textarea', {
-                    className: 'qt-prompt', ref: promptRef, rows: 2, placeholder: '写一句你想要的画面',
+                    className: 'qt-prompt', ref: promptRef, rows: 2,
+                    placeholder: edit ? '把这张照片改成…' : '写一句你想要的画面',
                     value: prompt,
                     onChange: event => { void push({ prompt: event.target.value }) },
                   })),
@@ -969,7 +1000,7 @@ window.__ModuleLoader__.load({
                   type: 'button', className: 'qt-send', disabled: !canSend,
                   onClick: () => { void act('qwenImage.generate', { overrides: {} }, '生成') },
                 },
-                  running != null ? '显影中' : '生成',
+                  running != null ? '显影中' : (edit ? '编辑' : '生成'),
                   h('span', { className: 'qt-hint' }, '⌘↵')),
                 error != null ? h('p', { className: 'qt-errline' }, error) : null))),
 
