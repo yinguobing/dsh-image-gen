@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process'
 import { closeSync, openSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -127,9 +127,14 @@ export function apply(ctx, config = {}) {
       detached: false,
     })
     if (logFd !== undefined) closeSync(logFd)
+    // 句柄只活在内存里；落个 pid 文件，插件重载之后还能把它停掉。
+    if (spawned.pid !== undefined) {
+      void writeFile(join(outputDir, 'sd-server.pid'), String(spawned.pid)).catch(() => {})
+    }
     child = spawned
     setServer('starting', { pid: spawned.pid })
     spawned.once('exit', (code, signal) => {
+      void rm(join(outputDir, 'sd-server.pid'), { force: true }).catch(() => {})
       failRunning(`服务已退出（code ${code ?? signal}）`)
       if (child === spawned) {
         child = undefined
@@ -149,7 +154,44 @@ export function apply(ctx, config = {}) {
     return server
   }
 
+  /** 从 pid 文件里捞出插件自己起的那个进程（插件重载后句柄已丢）。 */
+  const adoptPid = async () => {
+    if (serverBin === '') return undefined
+    let pid
+    try {
+      pid = Number((await readFile(join(outputDir, 'sd-server.pid'), 'utf8')).trim())
+    } catch {
+      return undefined
+    }
+    if (!Number.isInteger(pid) || pid <= 0) return undefined
+    try {
+      // 核对命令行，避免 pid 被系统复用后误杀别人的进程
+      const cmdline = await readFile(`/proc/${pid}/cmdline`, 'utf8')
+      if (!cmdline.includes(serverBin)) return undefined
+      process.kill(pid, 0)
+      return pid
+    } catch {
+      return undefined
+    }
+  }
+
   const stopServer = async () => {
+    if (child === undefined || child.exitCode !== null) {
+      const pid = await adoptPid()
+      if (pid !== undefined) {
+        setServer('stopping', { pid })
+        try { process.kill(pid, 'SIGTERM') } catch { /* 已经没了 */ }
+        const deadline = Date.now() + 10_000
+        while (Date.now() < deadline) {
+          try { process.kill(pid, 0) } catch { break }
+          await new Promise(resolve => setTimeout(resolve, 200))
+        }
+        try { process.kill(pid, 'SIGKILL') } catch { /* 已经没了 */ }
+        void rm(join(outputDir, 'sd-server.pid'), { force: true }).catch(() => {})
+        setServer('stopped')
+        return server
+      }
+    }
     if (child !== undefined && child.exitCode === null) {
       setServer('stopping', { pid: child.pid })
       child.kill('SIGTERM')

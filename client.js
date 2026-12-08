@@ -181,10 +181,22 @@ window.__ModuleLoader__.load({
       .qt-led { width:6px; height:6px; flex:0 0 auto; border-radius:50%; background:var(--qt-muted) }
       .qt-led[data-s="ready"] { background:var(--qt-eye) }
       .qt-led[data-s="error"] { background:var(--qt-alarm) }
-      .qt-hstate { font:400 11.5px/1 var(--qt-f-hei); color:var(--qt-ink); white-space:nowrap; flex:0 0 auto }
       .qt-hsub {
         font:300 10.5px/1 var(--qt-f-hei); color:var(--qt-muted); white-space:nowrap;
         overflow:hidden; text-overflow:ellipsis; min-width:0;
+      }
+      .qt-power { margin-left:1px; padding:0 4px; color:var(--qt-ink) }
+      /* 就绪态：默认是状态词，悬浮或聚焦时变成动作 */
+      .qt-power .qt-p-act { display:none }
+      .qt-power .qt-p-idle { text-decoration:underline; text-decoration-color:transparent; text-underline-offset:4px }
+      .qt-power[data-s="ready"]:hover:not([disabled]) .qt-p-idle,
+      .qt-power[data-s="ready"]:focus-visible .qt-p-idle { display:none }
+      .qt-power[data-s="ready"]:hover:not([disabled]) .qt-p-act,
+      .qt-power[data-s="ready"]:focus-visible .qt-p-act { display:inline }
+      .qt-power[data-s="ready"]:hover:not([disabled]) .qt-p-act,
+      .qt-power[data-s="ready"]:focus-visible .qt-p-act {
+        text-decoration:underline; text-decoration-color:currentColor;
+        text-underline-offset:4px; text-decoration-thickness:1px;
       }
       .qt-hact { margin-left:auto; display:flex; align-items:center; gap:9px; flex:0 0 auto }
 
@@ -232,7 +244,7 @@ window.__ModuleLoader__.load({
         color:var(--qt-ink); font:400 11px/1 var(--qt-f-hei); cursor:pointer; white-space:nowrap;
       }
       .qt-hchip:hover { background:var(--qt-ink); border-color:var(--qt-ink); color:var(--qt-paper) }
-      @container (max-width:420px) { .qt-hsub { display:none } }
+      @container (max-width:460px) { .qt-hsub { display:none } }
 
       /* ── 主区 ───────────────────────────────────────────── */
       .qt-main {
@@ -956,14 +968,6 @@ window.__ModuleLoader__.load({
           },
             doorFace == null ? h('span', { className: 'qt-vac' }) : h(DoorFace, { id: doorFace.id }),
             h('b', null, `${library.length} 张`)),
-          h('button', {
-            key: 'power', type: 'button', className: 'qt-hlink',
-            'data-em': ready ? '0' : '1',
-            disabled: busy || sState === 'starting' || sState === 'stopping',
-            onClick: () => startServer(ready ? 'stop' : 'start'),
-          }, sState === 'starting' ? '启动中…'
-            : sState === 'stopping' ? '停止中…'
-              : ready ? '停止服务' : '启动服务'),
         ]
         : mode === 'lib'
           ? [
@@ -1004,11 +1008,21 @@ window.__ModuleLoader__.load({
 
       const head = h('div', { className: 'qt-head' },
         h('i', { className: 'qt-led', 'data-s': sState }),
-        h('span', { className: 'qt-hstate' }, sState === 'ready' ? '就绪'
-          : sState === 'starting' ? '启动中'
-            : sState === 'stopping' ? '停止中'
-              : sState === 'error' ? '异常' : '已停止'),
         h('span', { className: 'qt-hsub' }, 'Qwen-Image 2.1'),
+        h('button', {
+          type: 'button', className: 'qt-hlink qt-power',
+          'data-s': sState, 'data-em': ready ? '0' : '1',
+          disabled: busy || sState === 'starting' || sState === 'stopping',
+          title: ready ? '停止服务' : '启动服务',
+          onClick: () => startServer(ready ? 'stop' : 'start'),
+        }, sState === 'starting'
+          ? h('span', null, '启动中…')
+          : sState === 'stopping'
+            ? h('span', null, '停止中…')
+            : ready
+              ? [h('span', { key: 'i', className: 'qt-p-idle' }, '就绪'),
+                h('span', { key: 'a', className: 'qt-p-act' }, '停止服务')]
+              : h('span', null, '启动服务')),
         h('div', { className: 'qt-hact' }, headActions))
 
       const importInput = h('input', {
