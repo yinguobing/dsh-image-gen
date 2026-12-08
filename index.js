@@ -551,6 +551,37 @@ export function apply(ctx, config = {}) {
   const sessionFrom = url => url.searchParams.get('session') ?? 'default'
 
   // 「拿这张继续改」：把生成结果变成参考图，草稿切到编辑模式。
+  /** 从文件头读宽高；认不出就留 0，界面会省略尺寸。 */
+  const imageSize = bytes => {
+    try {
+      if (bytes.length > 24 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+        return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
+      }
+      if (bytes[0] === 0xff && bytes[1] === 0xd8) {
+        let offset = 2
+        while (offset + 9 < bytes.length) {
+          if (bytes[offset] !== 0xff) { offset += 1; continue }
+          const marker = bytes[offset + 1]
+          const length = bytes.readUInt16BE(offset + 2)
+          if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+            return { width: bytes.readUInt16BE(offset + 7), height: bytes.readUInt16BE(offset + 5) }
+          }
+          offset += 2 + length
+        }
+      }
+      if (bytes.length > 30 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') {
+        if (bytes.toString('ascii', 12, 16) === 'VP8X') {
+          const w = 1 + (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16))
+          const h = 1 + (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16))
+          return { width: w, height: h }
+        }
+      }
+    } catch {
+      // 认不出就当未知尺寸
+    }
+    return { width: 0, height: 0 }
+  }
+
   // 导入一张磁盘上的图，成为图库条目（kind=imported）。
   const importBuffer = async (sessionId, bytes, ext) => {
     const entry = stateOf(sessionId)
@@ -561,12 +592,13 @@ export function apply(ctx, config = {}) {
     await mkdir(join(outputDir, 'library'), { recursive: true })
     const path = join('library', `${name}.${safeExt}`)
     await writeFile(join(outputDir, path), bytes)
+    const size = imageSize(bytes)
     const item = {
       id: itemId(`import:${name}`),
       kind: 'imported',
       path,
-      width: 0,
-      height: 0,
+      width: size.width,
+      height: size.height,
       createdAt: Date.now(),
     }
     entry.library.unshift(item)
