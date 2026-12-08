@@ -547,7 +547,20 @@ window.__ModuleLoader__.load({
       .qt-viewer .qt-verse {
         display:block; -webkit-line-clamp:none; -webkit-box-orient:initial; overflow:visible;
       }
+      .qt-viewimg { position:relative }
       .qt-viewimg img { max-width:100%; max-height:100%; object-fit:contain; display:block }
+      /* 翻页：贴在图片两侧，悬停才显形 */
+      .qt-vnav {
+        position:absolute; top:50%; transform:translateY(-50%); z-index:3;
+        width:28px; height:44px; padding:0; border:1px solid var(--qt-hairline);
+        background:var(--qt-chip); color:var(--qt-ink2); cursor:pointer;
+        font:300 18px/1 var(--qt-f-hei);
+        opacity:0; transition:opacity .14s ease, background .14s ease;
+      }
+      .qt-vnav[data-side="prev"] { left:6px }
+      .qt-vnav[data-side="next"] { right:6px }
+      .qt-viewimg:hover .qt-vnav, .qt-vnav:focus-visible { opacity:1 }
+      .qt-vnav:hover { background:var(--qt-ink); border-color:var(--qt-ink); color:var(--qt-paper) }
 
       /* ── 宽屏与窄屏 ─────────────────────────────────────── */
       @container (min-width:760px) {
@@ -770,6 +783,9 @@ window.__ModuleLoader__.load({
       )
       const current = viewing != null ? byId.get(viewing) ?? null : null
       const viewingSrc = useImageSrc(current?.id ?? null)
+      const viewIndex = current == null ? -1 : library.findIndex(item => item.id === current.id)
+      const prevItem = viewIndex > 0 ? library[viewIndex - 1] : null
+      const nextItem = viewIndex >= 0 && viewIndex < library.length - 1 ? library[viewIndex + 1] : null
 
       const rawPct = running?.progress?.completed != null && running.progress.total
         ? Math.round((running.progress.completed / running.progress.total) * 100)
@@ -779,6 +795,19 @@ window.__ModuleLoader__.load({
         if (rawPct != null) pctRef.current.max = Math.max(pctRef.current.max, rawPct)
       }
       const pct = running == null ? null : (pctRef.current.max > 0 ? pctRef.current.max : rawPct)
+
+      React.useEffect(() => {
+        if (current == null) return undefined
+        const onKey = event => {
+          if (event.key === 'Escape') { setViewing(null); return }
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+          const step = event.key === 'ArrowLeft' ? -1 : 1
+          const target = library[viewIndex + step]
+          if (target !== undefined) { event.preventDefault(); setViewing(target.id) }
+        }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+      }, [current?.id, viewIndex, library])
 
       // 提示词框跟着内容长，封顶 360 后内部滚动
       React.useEffect(() => {
@@ -1009,6 +1038,7 @@ window.__ModuleLoader__.load({
                 key: 'back', type: 'button', className: 'qt-hlink',
                 onClick: () => setViewing(null),
               }, '← 返回'),
+              h('span', { key: 'pos', className: 'qt-hcount' }, `${viewIndex + 1} / ${library.length}`),
               h('button', {
                 key: 'use', type: 'button', className: 'qt-hchip',
                 onClick: () => { addRef(current.id); setViewing(null); closeLibrary() },
@@ -1101,7 +1131,15 @@ window.__ModuleLoader__.load({
             head,
             h('div', { className: 'qt-viewer' },
               h('div', { className: 'qt-viewimg' },
-                viewingSrc == null ? null : h('img', { src: viewingSrc, alt: '' })),
+                viewingSrc == null ? null : h('img', { src: viewingSrc, alt: '' }),
+                prevItem == null ? null : h('button', {
+                  type: 'button', className: 'qt-vnav', 'data-side': 'prev',
+                  'aria-label': '上一张', onClick: () => setViewing(prevItem.id),
+                }, '‹'),
+                nextItem == null ? null : h('button', {
+                  type: 'button', className: 'qt-vnav', 'data-side': 'next',
+                  'aria-label': '下一张', onClick: () => setViewing(nextItem.id),
+                }, '›')),
               h('div', { className: 'qt-colophon' },
                 h('p', { className: 'qt-verse' }, current.prompt ?? ''),
                 h('div', { className: 'qt-meta' },
