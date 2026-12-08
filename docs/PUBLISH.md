@@ -152,47 +152,43 @@ dsh --profile pubtest --dump-config | tail -3
 
 验完删掉临时 profile（`~/.dsh/profiles/pubtest`）。
 
-## 6. 被「发现」页收录（可选）
+## 6. 被「发现」页收录
 
 DSH 没有第三方中央商店：「官方目录」随 DSH 一起发，第三方没有提交入口。陌生人找到你只有一条路——**插件索引**：一个 JSON 放静态主机，用户开「实验性 → 自定义插件索引」，在「发现」页加这个 URL。
 
-把下面这份存成 `site/index.json`，配 `site/icons/` 一起推到 GitHub Pages：
+这个仓库自带这套东西，**不用手写 JSON**：
 
-```json
-{
-  "format": 1,
-  "title": { "en": "yinguobing's DSH plugins", "zh": "yinguobing 的 DSH 插件" },
-  "description": {
-    "en": "Local-first plugins for DeepSeek Harness.",
-    "zh": "给 DeepSeek Harness 的本地优先插件。"
-  },
-  "plugins": [
-    {
-      "name": "@yinguobing/dsh-image-gen",
-      "title": { "en": "Image workbench", "zh": "图像生成" },
-      "description": {
-        "en": "Local Qwen-Image 2.1 workbench: humans and agents share one parameter draft and one gallery.",
-        "zh": "本地 Qwen-Image 2.1 工作台：人和 agent 共用一份草稿和一个图库。"
-      },
-      "icon": "icons/dsh-image-gen.svg",
-      "author": "yinguobing",
-      "homepage": "https://github.com/yinguobing/dsh-image-gen#readme",
-      "repository": { "url": "https://github.com/yinguobing/dsh-image-gen" },
-      "metadata": { "keywords": ["image", "qwen-image", "local", "stable-diffusion"] },
-      "versions": [
-        {
-          "version": "0.1.1",
-          "publishTimestamp": 1796726400,
-          "source": { "type": "npm" },
-          "engines": { "dsh": ">=0.2.2-0 <1.0.0" }
-        }
-      ]
-    }
-  ]
-}
+| 文件 | 作用 |
+|---|---|
+| `site/index.json` | 索引本体（格式 1） |
+| `site/icons/dsh-image-gen.svg` | 卡片图标（相对路径，跟着索引一起发） |
+| `tools/make-index.mjs` | 生成器：从 `package.json` + `locale/*.json` + npm 发布时间生成 |
+| `.github/workflows/pages.yml` | 把 `site/` 推到 GitHub Pages |
+
+### 发新版本之后
+
+```bash
+node tools/make-index.mjs        # 往 versions[] 追一条，旧版本保留（用户回退要用）
+git add site/index.json && git commit -m "index: v0.1.1"
+git push                          # pages workflow 自动重新部署
 ```
 
-规则（一条不合规则整个索引被拒，并报违规值的 JSON 路径）：
+生成器做的事，正是手写最容易错的三处：
+
+- `publishTimestamp` 去 npm 查真实发布时间（查不到就报错，不写假数据）
+- `engines.dsh` 和 `package.json` 对齐
+- 标题、描述从 `locale/*.json` 取，卡片上和插件页里是同一句话
+
+`node tools/make-index.mjs --check` 只校验不写盘：和仓库状态不一致就非零退出。
+
+### 一次性配置
+
+1. 仓库 **Settings → Pages → Source** 选 **GitHub Actions**（不选的话 `pages` workflow 会失败）
+2. 推一次 `site/` 的改动，workflow 跑完索引就在
+   `https://yinguobing.github.io/dsh-image-gen/index.json`
+3. 在 DSH 里：插件 → 实验性插件 → 打开**自定义插件索引** → 发现 → 添加索引源 → 填上面那个 URL
+
+### 索引的硬规则（不合规整份被拒，并报违规值的 JSON 路径）
 
 - `format` 必须是 `1`
 - `LocalizedText` 对象**必须含 `en`**
@@ -202,7 +198,8 @@ DSH 没有第三方中央商店：「官方目录」随 DSH 一起发，第三�
 - `engines.dsh` 应与包里的**一字不差**——安装时会再查一遍
 - 索引以 2xx 返回、不走重定向；图标可以内联 `data:` URL（≤32 KiB）或相对路径
 
-新版本发布后，在 `versions` 数组里**追一条**、把 `publishTimestamp` 填成 npm 上的发布时间，别替换旧的——旧版本列表是用户回退的退路。
+`test/index.test.js` 把这些规则里能离线检查的部分都钉住了（格式、SemVer、
+时间戳单位、engines 一致、图标真的存在且是 SVG、标题与 locale 一致）。
 
 ## 7. 发错了怎么办
 

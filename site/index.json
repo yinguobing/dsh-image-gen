@@ -1,0 +1,42 @@
+{
+  "format": 1,
+  "title": {
+    "en": "yinguobing's DSH plugins",
+    "zh": "yinguobing 的 DSH 插件"
+  },
+  "description": {
+    "en": "Local-first plugins for DeepSeek Harness.",
+    "zh": "给 DeepSeek Harness 的本地优先插件。"
+  },
+  "plugins": [
+    {
+      "name": "@yinguobing/dsh-image-gen",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1796727313,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-0 <1.0.0"
+          }
+        }
+      ],
+      "title": {
+        "en": "Image workbench",
+        "zh": "图像生成"
+      },
+      "description": {
+        "en": "A sidebar workbench for the local Qwen-Image 2.1 server. You and the agent share one parameter draft and one gallery: either side can change prompt, size, steps, CFG and seed, and both see every result.",
+        "zh": "本地 Qwen-Image 2.1 的侧栏工作台。你和 agent 共用一份参数草稿和一个图库：双方都能改提示词、尺寸、步数、CFG 和随机种子，谁出的图双方都看得到。"
+      },
+      "icon": "icons/dsh-image-gen.svg",
+      "author": "yinguobing",
+      "homepage": "https://github.com/yinguobing/dsh-image-gen#readme",
+      "repository": {
+        "url": "https://github.com/yinguobing/dsh-image-gen"
+      }
+    }
+  ]
+}

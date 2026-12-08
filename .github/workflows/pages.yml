@@ -1,0 +1,40 @@
+name: pages
+
+# 把 site/ 发到 GitHub Pages：插件索引（site/index.json）和图标。
+# 用户在 DSH 里「实验性插件 → 自定义插件索引 → 添加索引源」填的就是:
+#   https://yinguobing.github.io/dsh-image-gen/index.json
+#
+# 首次启用要在仓库 Settings → Pages 里把 Source 选成 **GitHub Actions**。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 同一时刻只跑一次部署，后来的覆盖前一个
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
