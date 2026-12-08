@@ -178,13 +178,6 @@ window.__ModuleLoader__.load({
         padding:0 12px; gap:7px; min-width:0;
         border-bottom:1px solid var(--qt-hairline); background:var(--qt-paper);
       }
-      .qt-led { width:6px; height:6px; flex:0 0 auto; border-radius:50%; background:var(--qt-muted) }
-      .qt-led[data-s="ready"] { background:var(--qt-eye) }
-      .qt-led[data-s="error"] { background:var(--qt-alarm) }
-      .qt-hsub {
-        font:300 10.5px/1 var(--qt-f-hei); color:var(--qt-muted); white-space:nowrap;
-        overflow:hidden; text-overflow:ellipsis; min-width:0;
-      }
       .qt-power { margin-left:1px; padding:0 4px; color:var(--qt-ink) }
       /* 就绪态：默认是状态词，悬浮或聚焦时变成动作 */
       .qt-power .qt-p-act { display:none }
@@ -244,7 +237,6 @@ window.__ModuleLoader__.load({
         color:var(--qt-ink); font:400 11px/1 var(--qt-f-hei); cursor:pointer; white-space:nowrap;
       }
       .qt-hchip:hover { background:var(--qt-ink); border-color:var(--qt-ink); color:var(--qt-paper) }
-      @container (max-width:460px) { .qt-hsub { display:none } }
 
       /* ── 主区 ───────────────────────────────────────────── */
       .qt-main {
@@ -1007,13 +999,12 @@ window.__ModuleLoader__.load({
             ]
 
       const head = h('div', { className: 'qt-head' },
-        h('i', { className: 'qt-led', 'data-s': sState }),
-        h('span', { className: 'qt-hsub' }, 'Qwen-Image 2.1'),
         h('button', {
           type: 'button', className: 'qt-hlink qt-power',
           'data-s': sState, 'data-em': ready ? '0' : '1',
           disabled: busy || sState === 'starting' || sState === 'stopping',
-          title: ready ? '停止服务' : '启动服务',
+          // 模型名不占版面，但别丢：挂在悬浮提示里
+          title: `Qwen-Image 2.1 · ${ready ? '停止服务' : '启动服务'}`,
           onClick: () => startServer(ready ? 'stop' : 'start'),
         }, sState === 'starting'
           ? h('span', null, '启动中…')
