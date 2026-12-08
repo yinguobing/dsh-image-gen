@@ -181,7 +181,9 @@ window.__ModuleLoader__.load({
       /* 服务键：一枚方角小戳。它是按钮，不是标签——文字永远是动作，
          而动作本身就说明了状态（启动服务 ⇒ 没在跑；停止服务 ⇒ 在跑）。 */
       .qt-power {
-        display:inline-flex; align-items:center; height:20px; padding:0 7px;
+        /* 上内边距 1px 是补正：这个字体的 CJK 字面在行盒里偏上约 1.2px，
+           align-items:center 只把行盒居中，管不到字面。 */
+        display:inline-flex; align-items:center; height:20px; padding:1px 7px 0;
         border:1px solid var(--qt-hairline); background:transparent;
         color:var(--qt-ink2); font:400 11px/1 var(--qt-f-hei);
         cursor:pointer; white-space:nowrap; flex:0 0 auto;
