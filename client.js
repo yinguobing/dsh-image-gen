@@ -62,16 +62,8 @@ window.__ModuleLoader__.load({
 
     const who = job => (job?.who === 'ai' ? 'AI' : '你')
 
-    // 服务端给的是当前这一遍采样的进度；批量出图会有多遍，
-    // 直接用它当进度会每换一张就归零，所以按遍数折算整体。
-    const jobPct = job => {
-      const progress = job?.progress
-      if (progress?.completed == null || !progress?.total) return null
-      const batch = Math.max(1, job?.params?.batch ?? 1)
-      const pass = Math.max(0, (progress.pass ?? 1) - 1)
-      const overall = (pass + progress.completed / progress.total) / batch
-      return Math.max(0, Math.min(100, Math.round(overall * 100)))
-    }
+    // 快捷键标签跟着平台走：Linux 上写 ⌘ 是骗人的。
+    const ENTER = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform ?? '') ? '⌘↵' : 'Ctrl+↵'
 
     const call = async (path, init) => {
       const response = await fetch(`${API}${path}`, {
@@ -85,34 +77,6 @@ window.__ModuleLoader__.load({
     }
 
     const blobCache = new Map()
-
-    /** 参考图按草稿里的相对路径取一次，转成 blob URL 缓存。 */
-    function useRefSrc(path, sessionId) {
-      const [src, setSrc] = React.useState(null)
-      React.useEffect(() => {
-        if (!path) { setSrc(null); return undefined }
-        const key = `ref:${path}`
-        const cached = blobCache.get(key)
-        if (cached !== undefined) { setSrc(cached); return undefined }
-        let alive = true
-        void (async () => {
-          try {
-            const payload = await call(`qwenImage.refData?session=${encodeURIComponent(sessionId)}`)
-            if (!payload.found) return
-            const binary = atob(payload.b64)
-            const bytes = new Uint8Array(binary.length)
-            for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
-            const url = URL.createObjectURL(new Blob([bytes], { type: payload.mime }))
-            blobCache.set(key, url)
-            if (alive) setSrc(url)
-          } catch {
-            if (alive) setSrc(null)
-          }
-        })()
-        return () => { alive = false }
-      }, [path, sessionId])
-      return src
-    }
 
     function useImageSrc(key) {
       const [src, setSrc] = React.useState(() => blobCache.get(key) ?? null)
@@ -227,11 +191,6 @@ window.__ModuleLoader__.load({
       }
       .qt-hlink:hover:not([disabled]) { color:var(--qt-ink); text-decoration-color:currentColor }
       .qt-hlink[disabled] { color:var(--qt-muted); cursor:default }
-      .qt-hlink[data-em="1"] {
-        height:24px; padding:0 10px; border:1px solid var(--qt-hairline);
-        color:var(--qt-ink); text-decoration:none;
-      }
-      .qt-hlink[data-em="1"]:hover:not([disabled]) { border-color:var(--qt-muted) }
       .qt-hcount { font:300 10.5px/1 var(--qt-f-hei); color:var(--qt-muted); white-space:nowrap; font-variant-numeric:tabular-nums }
       .qt-hx {
         width:20px; height:20px; padding:0; border:0; background:transparent; cursor:pointer;
@@ -284,17 +243,12 @@ window.__ModuleLoader__.load({
       }
       @media (prefers-reduced-motion: reduce) { .qt-ring .qt-arc { transition:none !important } }
 
-      .qt-empty { width:100%; max-width:400px; display:flex; flex-direction:column }
-      .qt-empty .qt-lead { margin:0 0 12px; font:400 15px/1.8 var(--qt-f-kai); color:var(--qt-ink) }
       .qt-starter {
         text-align:left; border:0; border-top:1px solid var(--qt-hairline); background:transparent;
         padding:9px 2px; font:400 13px/1.75 var(--qt-f-kai); color:var(--qt-ink2); cursor:pointer;
       }
       .qt-starter:last-of-type { border-bottom:1px solid var(--qt-hairline) }
       .qt-starter:hover { color:var(--qt-ink); text-decoration:underline; text-underline-offset:5px; text-decoration-thickness:1px }
-      .qt-off { display:flex; flex-direction:column; align-items:center; gap:6px; text-align:center; margin-bottom:22px }
-      .qt-off .qt-big { font:400 18px/1.5 var(--qt-f-kai); color:var(--qt-ink) }
-      .qt-off .qt-sub { font:400 11.5px/1.6 var(--qt-f-hei); color:var(--qt-muted) }
 
       /* ── 题跋 ───────────────────────────────────────────── */
       /* 题跋跟随自己的容器（.qt-main）铺满，不与图片宽度绑定。
@@ -314,7 +268,6 @@ window.__ModuleLoader__.load({
         /* pretty 只在能避免孤行时调整断点，不会为了等长而把每行压短；
            注意不要用 balance —— 它追求各行等长，会主动增加行数、缩窄每行。 */
         text-wrap:pretty;
-        display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden;
       }
       .qt-seals { display:flex; gap:5px; flex:0 0 auto }
       .qt-seal {
@@ -357,6 +310,13 @@ window.__ModuleLoader__.load({
         opacity:0; pointer-events:none; transition:opacity .12s ease; z-index:30;
       }
       .qt-mini:hover::after, .qt-mini:focus-visible::after { opacity:1 }
+      /* 「AI 写了新版本」：人正在打字时不抢输入框，挂一条可点的链接 */
+      .qt-remote {
+        margin-left:6px; padding:0; border:0; background:transparent; cursor:pointer;
+        color:var(--qt-eye); font:400 11px/1 var(--qt-f-hei); white-space:nowrap;
+        text-decoration:underline; text-underline-offset:3px;
+      }
+      .qt-remote:hover { color:var(--qt-ink) }
       .qt-promptwrap { position:relative; border-bottom:1px solid var(--qt-hairline) }
       /* @ 补全浮层 */
       .qt-atpop {
@@ -384,12 +344,6 @@ window.__ModuleLoader__.load({
       /* 起步样例（空舞台） */
       .qt-starters { display:flex; flex-direction:column; gap:0; width:100%; max-width:360px }
       .qt-starters .lead { margin:0 0 10px; font:400 15px/1.8 var(--qt-f-kai); color:var(--qt-muted) }
-      .qt-starter {
-        border:0; border-top:1px solid var(--qt-rule); background:transparent; padding:8px 0;
-        text-align:left; cursor:pointer; color:var(--qt-ink2);
-        font:400 12.5px/1.6 var(--qt-f-kai);
-      }
-      .qt-starter:hover { color:var(--qt-ink) }
       .qt-prompt {
         display:block; width:100%; resize:none; border:0; background:transparent; outline:none;
         padding:2px 2px 8px; min-height:56px; max-height:148px; color:var(--qt-ink);
@@ -436,7 +390,7 @@ window.__ModuleLoader__.load({
         font-variant-numeric:tabular-nums;
       }
       .qt-dditem:hover { background:var(--qt-wash) }
-      .qt-dditem[aria-selected="true"] { background:var(--qt-ink); color:var(--qt-paper) }
+      .qt-dditem[data-on="1"] { background:var(--qt-ink); color:var(--qt-paper) }
 
       .qt-seedin {
         height:28px; width:84px; padding:0 8px; border:1px solid var(--qt-hairline);
@@ -491,6 +445,9 @@ window.__ModuleLoader__.load({
       .qt-refitem:hover .qt-peek { opacity:1 }
       .qt-refitem .qt-peek:hover { background:var(--qt-ink); color:var(--qt-paper) }
       .qt-refitem .qt-drop:hover { background:var(--qt-ink); color:var(--qt-paper) }
+      /* 键盘和触控够不到「只在悬停时出现」的按钮：补焦点揭示，触屏上干脆常显。 */
+      .qt-refitem:focus-within .qt-drop, .qt-refitem:focus-within .qt-peek { opacity:1 }
+      @media (hover:none) { .qt-refitem .qt-drop, .qt-refitem .qt-peek { opacity:1 } }
       .qt-refadd {
         width:44px; height:44px; flex:0 0 auto; border:1px dashed var(--qt-hairline);
         background:transparent; color:var(--qt-muted); font:300 20px/1 var(--qt-f-hei); cursor:pointer;
@@ -530,7 +487,6 @@ window.__ModuleLoader__.load({
         position:absolute; left:4px; top:4px; z-index:2; width:15px; height:15px;
         box-shadow:inset 0 0 0 1px rgba(255,255,255,.45);
       }
-      .qt-cell[data-pick="0"] .qt-slot { display:none }
       .qt-badge {
         position:absolute; left:0; bottom:0; z-index:2; padding:3px 5px;
         background:rgba(0,0,0,.62); color:#d8ddd6; font:400 9.5px/1 var(--qt-f-hei);
@@ -554,9 +510,6 @@ window.__ModuleLoader__.load({
       .qt-viewimg img { max-width:100%; max-height:100%; object-fit:contain; display:block }
       /* 大图页是来读这张图的：题跋不截断，太长就自己滚 */
       .qt-viewer .qt-colophon { max-height:42%; overflow-y:auto; padding-bottom:16px }
-      .qt-viewer .qt-verse {
-        display:block; -webkit-line-clamp:none; -webkit-box-orient:initial; overflow:visible;
-      }
       .qt-refsrc {
         flex:0 0 auto; display:flex; align-items:center; gap:9px;
         padding:0 12px 10px;
@@ -589,7 +542,7 @@ window.__ModuleLoader__.load({
         .qt-rows .qt-row:nth-child(2) { border-top:1px solid var(--qt-rule) }
       }
       @container (max-width:520px) {
-        .qt-roll .qt-seal, .qt-roll .qt-no { width:13px; height:13px; min-width:13px; margin:3px; font-size:8px }
+        .qt-seal, .qt-no { width:13px; height:13px; min-width:13px; margin:3px; font-size:8px }
         .qt-chipbtn { height:24px; min-width:22px; padding:0 5px; font-size:10.5px }
         .qt-seg { gap:2px }
         .qt-ddbtn, .qt-seedin, .qt-ghost { height:24px }
@@ -726,6 +679,32 @@ window.__ModuleLoader__.load({
         }, '作为素材'))
     }
 
+    /**
+     * 种子输入框自己管显示：受控转数字会打架——清空得到 0、敲一个「-」得到 NaN，
+     * 后端返回旧值再把它弹回去。这里只提交合法整数，非法值失焦时还原。
+     */
+    function SeedInput({ value, onCommit }) {
+      const [text, setText] = React.useState(String(value ?? -1))
+      const [focused, setFocused] = React.useState(false)
+      React.useEffect(() => {
+        if (!focused) setText(String(value ?? -1))
+      }, [value, focused])
+      const valid = /^-?\d+$/.test(text)
+      return h('input', {
+        className: 'qt-seedin', type: 'text', inputMode: 'numeric', value: text,
+        onFocus: () => setFocused(true),
+        onBlur: () => {
+          setFocused(false)
+          if (!valid) setText(String(value ?? -1))
+        },
+        onChange: event => {
+          const raw = event.target.value
+          setText(raw)
+          if (/^-?\d+$/.test(raw)) onCommit(Number(raw))
+        },
+      })
+    }
+
     function Workbench({ sessionId }) {
       const [state, setState] = React.useState({ draft: {}, library: [], running: null, server: {} })
       const [busy, setBusy] = React.useState(false)
@@ -737,32 +716,48 @@ window.__ModuleLoader__.load({
       const [pickOrigin, setPickOrigin] = React.useState('gen')
       const [menu, setMenu] = React.useState(false)
       const [rewriting, setRewriting] = React.useState(false)
+      /** 人正在打字时，agent 写回的新提示词先挂起，别把输入框里的句子换掉 */
+      const [remotePrompt, setRemotePrompt] = React.useState(null)
       /** 正在输入的 @ 引用：{start, end, query} | null */
       const [atRef, setAtRef] = React.useState(null)
       const [atIndex, setAtIndex] = React.useState(0)
       const sessionRef = React.useRef(sessionId)
       const stateRef = React.useRef(state)
       const dirty = React.useRef(false)
+      const pushSeq = React.useRef(0)
+      /** 挂起中的远端提示词：非 null 表示「人还没决定要不要」 */
+      const pendingRemote = React.useRef(null)
+      const lastJson = React.useRef('')
       const promptRef = React.useRef(null)
       const pctRef = React.useRef({ id: null, max: 0 })
       const fileRef = React.useRef(null)
       stateRef.current = state
 
-      const call = async (path, init) => {
-        const response = await fetch(`${API}${path}`, {
-          credentials: 'same-origin',
-          headers: { 'content-type': 'application/json' },
-          ...init,
-        })
-        const payload = await response.json().catch(() => ({}))
-        if (!response.ok) throw new Error(payload.error ?? `HTTP ${response.status}`)
-        return payload
-      }
-
       const refresh = React.useCallback(async () => {
         try {
           const next = await call(`qwenImage.state?session=${encodeURIComponent(sessionRef.current)}`)
-          if (!dirty.current) setState(next)
+          if (dirty.current) return
+          const text = JSON.stringify(next)
+          if (text === lastJson.current) return
+          lastJson.current = text
+          // 人正在打字（或已经挂着一版没决定）、而服务端的提示词被换成了别的：
+          // 不抢输入框，挂一条可点的链接。
+          const typing = document.activeElement === promptRef.current
+          const localPrompt = stateRef.current?.draft?.prompt ?? ''
+          const remote = next.draft?.prompt ?? ''
+          if (remote === localPrompt) {
+            pendingRemote.current = null
+            setRemotePrompt(null)
+            setState(next)
+            return
+          }
+          if (typing || pendingRemote.current !== null) {
+            pendingRemote.current = remote
+            setRemotePrompt(remote)
+            setState({ ...next, draft: { ...next.draft, prompt: localPrompt } })
+            return
+          }
+          setState(next)
         } catch {
           // 轮询失败不打断界面，下一轮再来
         }
@@ -832,17 +827,19 @@ window.__ModuleLoader__.load({
         && refs.every(id => byId.has(id))
 
       const push = React.useCallback(async patch => {
+        const mine = ++pushSeq.current
         dirty.current = true
         setState(previous => ({ ...previous, draft: { ...(previous.draft ?? {}), ...patch } }))
         try {
           const payload = await call(`qwenImage.draft?session=${encodeURIComponent(sessionRef.current)}`, {
             method: 'POST', body: JSON.stringify({ patch }),
           })
-          setState(previous => ({ ...previous, draft: payload.draft }))
+          // 每次按键都是一个请求：乱序返回时，旧响应不能把新的输入回退。
+          if (mine === pushSeq.current) setState(previous => ({ ...previous, draft: payload.draft }))
         } catch (caught) {
           setError(`保存参数失败：${String(caught?.message ?? caught)}`)
         } finally {
-          dirty.current = false
+          if (mine === pushSeq.current) dirty.current = false
         }
       }, [])
 
@@ -864,6 +861,12 @@ window.__ModuleLoader__.load({
         if (!canSend) return
         setBusy(true); setError(null)
         try {
+          // 挂着的远端版本没采用：生成的是面板上这一版，不能让它偷偷生效。
+          if (pendingRemote.current !== null) {
+            pendingRemote.current = null
+            setRemotePrompt(null)
+            await push({ prompt })
+          }
           await call(`qwenImage.generate?session=${encodeURIComponent(sessionRef.current)}`, {
             method: 'POST', body: JSON.stringify({ overrides: {} }),
           })
@@ -904,9 +907,11 @@ window.__ModuleLoader__.load({
         void push({ refs: [...refs, id] })
       }
 
+      // 触发条件：@ 前面不是拉丁字母/下划线。中文连写（「一只猫@」）必须能弹出来，
+      // 而邮箱和 `iPhone@2` 这类不弹；行首、空格、标点、CJK 都算边界。
       const detectAt = (value, caret) => {
         const upto = value.slice(0, caret)
-        const found = /(^|[\s（(，,、。；;])@(\d*)$/.exec(upto)
+        const found = /(^|[^A-Za-z_])@(\d*)$/.exec(upto)
         if (found == null) return null
         return { start: caret - found[2].length - 1, end: caret, query: found[2] }
       }
@@ -949,14 +954,21 @@ window.__ModuleLoader__.load({
         const next = refs.filter(item => item !== id)
         let rewritten = prompt
         if (index >= 0 && prompt.includes('@')) {
+          const CJK = /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/
           rewritten = prompt
-            .replace(/@(\d+)/g, (match, digits) => {
+            // 连两边的空白一起吃进来：否则删掉 @1 会留下「一只 的猫」这种孤零零的空格
+            .replace(/(\s*)@(\d+)(\s*)/g, (match, before, digits, after, offset, whole) => {
               const n = Number(digits)
-              if (n === index + 1) return ''
-              return n > index + 1 ? `@${n - 1}` : match
+              if (n < index + 1) return match
+              if (n > index + 1) return `${before}@${n - 1}${after}`
+              if (before === '' || after === '') return ''
+              const left = whole[offset - 1] ?? ''
+              const right = whole[offset + match.length] ?? ''
+              // 中文贴着（中文本来就不用空格），西文留一个空格
+              return CJK.test(left) || CJK.test(right) ? '' : ' '
             })
-            .replace(/[ \t]{2,}/g, ' ')
-            .replace(/\s+([，。、；])/g, '$1')
+            .replace(/\s+([，。、；：！？])/g, '$1')
+            .replace(/([，。、；：！？])\s+(?=[，。、；：！？])/g, '$1')
             .trim()
         }
         const patch = { refs: next }
@@ -1001,9 +1013,9 @@ window.__ModuleLoader__.load({
 
       const currentRatio = ratioOf(draft.width, draft.height)
       const currentScale = scaleOf(draft.width, draft.height)
-      const activeStep = STEPS.includes(draft.steps) ? draft.steps : 8
+      // 显示**真的**那个值：AI 可以把步数设成 9，而菜单里只有 8/10/12…
+      const activeStep = Number.isFinite(draft.steps) ? draft.steps : 8
 
-      // ── 图库页 ────────────────────────────────────────────────
       // ── 台口右端的动作随模式换 ────────────────────────────────
       const mode = current != null ? 'view' : view === 'lib' ? (pick ? 'pick' : 'lib') : 'gen'
       const doorFace = library[0]
@@ -1126,7 +1138,7 @@ window.__ModuleLoader__.load({
           importInput,
           h('div', { className: 'qt-panel' },
             head,
-            h('div', { className: 'qt-lib', 'data-pick': mode === 'pick' ? '1' : '0' },
+            h('div', { className: 'qt-lib' },
               h('div', { className: 'qt-libbody' },
                 library.length === 0
                   ? h('div', { className: 'qt-libempty' },
@@ -1204,13 +1216,12 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'qt-refadd', onClick: openPicker }, '＋')))
 
       // 生成页只留一行事实：正文在下面控制台里，重复一遍没有意义。
-      const recordLine = latest == null ? [] : (latest.kind === 'imported'
-        ? [['尺寸', latest.width ? `${latest.width}×${latest.height}` : ''], ['来源', '导入']]
-        : [
-          ['尺寸', `${latest.width}×${latest.height}`],
-          ['步数', String(latest.params?.steps ?? '')],
-          ['用时', latest.seconds != null ? `${latest.seconds}s` : ''],
-        ]).filter(([, value]) => value !== '')
+      // latest 一定是 generated（上面按 kind 过滤过），导入的图走不到这里。
+      const recordLine = latest == null ? [] : [
+        ['尺寸', `${latest.width}×${latest.height}`],
+        ['步数', String(latest.params?.steps ?? '')],
+        ['用时', latest.seconds != null ? `${latest.seconds}s` : ''],
+      ].filter(([, value]) => value !== '')
 
       const colophon = latest == null ? null : h('div', { className: 'qt-colophon qt-colophon-line' },
         h('div', { className: 'qt-meta' },
@@ -1256,6 +1267,20 @@ window.__ModuleLoader__.load({
                       d: 'M12.6 10.4C12.9 11.7 13.4 12.2 14.7 12.5C13.4 12.8 12.9 13.3 12.6 14.6C12.3 13.3 11.8 12.8 10.5 12.5C11.8 12.2 12.3 11.7 12.6 10.4Z',
                     }))),
                   h('span', null, '提示词'),
+                  // 参数被 AI 改过时也要说一声：印章只说了提示词是谁改的。
+                  (state.draftBy === 'ai' && (state.promptBy ?? state.draftBy) !== 'ai')
+                    ? h('span', { className: 'qt-note', style: { marginLeft: 0 } }, '参数 AI 改过')
+                    : null,
+                  remotePrompt == null ? null : h('button', {
+                    type: 'button', className: 'qt-remote',
+                    title: remotePrompt,
+                    onClick: () => {
+                      const next = remotePrompt
+                      pendingRemote.current = null
+                      setRemotePrompt(null)
+                      void push({ prompt: next })
+                    },
+                  }, 'AI 写了新版本，采用'),
                   h('span', { className: 'qt-note' },
                     h('span', { className: 'qt-seal', 'data-on': '1', style: { width: 15, height: 15, fontSize: 9 } },
                       who({ who: state.promptBy ?? state.draftBy })),
@@ -1277,6 +1302,12 @@ window.__ModuleLoader__.load({
                       setAtRef(detectAt(event.currentTarget.value, event.currentTarget.selectionStart ?? 0))
                     },
                     onKeyDown: event => {
+                      // 提示里写着 Ctrl/⌘+↵：这里必须真的接住它。
+                      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                        event.preventDefault()
+                        void generate()
+                        return
+                      }
                       if (atRef == null) return
                       if (event.key === 'Escape') { setAtRef(null); return }
                       if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
@@ -1340,7 +1371,8 @@ window.__ModuleLoader__.load({
                         }, `${activeStep} 步`, h('span', null, '▾')),
                         menu ? h('div', { className: 'qt-ddmenu' },
                           STEPS.map(step => h('button', {
-                            key: step, type: 'button', 'data-on': step === activeStep ? '1' : '0',
+                            key: step, type: 'button', className: 'qt-dditem',
+                            'data-on': step === activeStep ? '1' : '0',
                             onClick: () => { setMenu(false); void push({ steps: step }) },
                           }, `${step} 步`))) : null),
                       h('span', { className: 'qt-k', style: { paddingLeft: 10 } }, '张数'),
@@ -1353,9 +1385,9 @@ window.__ModuleLoader__.load({
                   h('div', { className: 'qt-row' },
                     h('span', { className: 'qt-k' }, '种子'),
                     h('div', { className: 'qt-ctl' },
-                      h('input', {
-                        className: 'qt-seedin', type: 'number', value: draft.seed ?? -1,
-                        onChange: event => { void push({ seed: Number(event.target.value) }) },
+                      h(SeedInput, {
+                        value: draft.seed,
+                        onCommit: seed => { void push({ seed }) },
                       }),
                       h('button', {
                         type: 'button', className: 'qt-ghost',
@@ -1367,8 +1399,11 @@ window.__ModuleLoader__.load({
                   onClick: () => { void generate() },
                 },
                   running != null ? '显影中' : '生成',
-                  h('span', { className: 'qt-hint' }, '⌘↵')),
-              error != null ? h('p', { className: 'qt-errline' }, error) : null)))))
+                  h('span', { className: 'qt-hint' }, ENTER)),
+              // 唯一的错误出口：本地请求失败或主机算出来的原因（任务失败 / 服务异常）
+              (error ?? state.notice?.text) != null
+                ? h('p', { className: 'qt-errline', role: 'status' }, error ?? state.notice.text)
+                : null)))))
     }
 
     return {

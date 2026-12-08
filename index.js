@@ -13,21 +13,12 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { TURBO_SIGMAS, TURBO_STEPS, coerceParam, imageSize, mimeOf, translateRefs } from './lib/pure.js'
+
 export const name = 'image-gen'
 export const inject = ['tools', 'connection']
 
 const PKG_DIR = dirname(fileURLToPath(import.meta.url))
-
-/** Turbo schedule shipped with Qwen-Image-2.1-Turbo; 8 steps, CFG 1. */
-const TURBO_SIGMAS = [1, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0]
-const SIZES = {
-  '1:1': [1024, 1024],
-  '1:1-2k': [2048, 2048],
-  '3:2': [1536, 1024],
-  '2:3': [1024, 1536],
-  '16:9': [1792, 1024],
-  '9:16': [1024, 1792],
-}
 
 const DEFAULT_DRAFT = {
   prompt: '',
@@ -70,7 +61,6 @@ export function apply(ctx, config = {}) {
   const autoStart = setting('autoStart') === true
 
   let child
-  let serverError
   const server = { status: 'stopped', pid: undefined, error: undefined }
   /** 我们自己的进程 id：插件记着句柄，或从 pid 文件认领回来的。
    *  不是我们起的服务，能出图但停不掉，界面要如实说明。 */
@@ -104,7 +94,17 @@ export function apply(ctx, config = {}) {
     return false
   }
 
+  /** 启动失败的任何一条路都要落到 error 状态：否则界面停在「启动中…」且按钮禁用。 */
   const startServer = async () => {
+    try {
+      return await startServerInner()
+    } catch (error) {
+      setServer('error', { error: `启动失败：${String(error?.message ?? error)}` })
+      return server
+    }
+  }
+
+  const startServerInner = async () => {
     if (await ping()) {
       setServer('ready')
       return server
@@ -117,7 +117,6 @@ export function apply(ctx, config = {}) {
       setServer('starting', { pid: child.pid })
       return server
     }
-    serverError = undefined
     // 服务的 stderr 是唯一的现场：崩溃时没有它就只剩一个 core dump。
     let logFd
     try {
@@ -148,9 +147,8 @@ export function apply(ctx, config = {}) {
       }
     })
     spawned.once('error', error => {
-      serverError = String(error?.message ?? error)
       if (child === spawned) child = undefined
-      setServer('error', { error: serverError })
+      setServer('error', { error: String(error?.message ?? error) })
     })
     const ready = await waitReady()
     if (ready) setServer('ready', { pid: spawned.pid })
@@ -214,9 +212,28 @@ export function apply(ctx, config = {}) {
     return server
   }
 
+  /** 心跳：别人起的服务随时可能死，死了面板还写着「停止服务」、按钮还禁用，就没救了。 */
+  const heartbeat = async () => {
+    if (server.status === 'starting' || server.status === 'stopping') return
+    if (await ping()) {
+      if (server.status !== 'ready') setServer('ready', { pid: child?.pid ?? ownedPid })
+      return
+    }
+    if (server.status !== 'ready') return
+    const ourChildAlive = child !== undefined && child.exitCode === null
+    setServer(ourChildAlive ? 'starting' : 'error', {
+      error: ourChildAlive ? undefined : '服务已无响应：进程不在了，或端口没人听',
+    })
+  }
+
   ctx.effect(() => () => {
     if (child !== undefined && child.exitCode === null) child.kill('SIGTERM')
   }, 'image-gen: reap sd-server')
+
+  ctx.effect(() => {
+    const timer = setInterval(() => { void heartbeat() }, 5_000)
+    return () => clearInterval(timer)
+  }, 'image-gen: heartbeat')
 
   void (async () => {
     if (await ping()) setServer('ready', { pid: child?.pid })
@@ -224,10 +241,8 @@ export function apply(ctx, config = {}) {
     else setServer('stopped')
   })()
 
-  /** sessionId -> { draft, jobs } */
+  /** sessionId -> { draft, library } */
   const sessions = new Map()
-  /** "jobId:index" -> { buffer?, path, mime } */
-  const images = new Map()
 
   const stateOf = sessionId => {
     let entry = sessions.get(sessionId)
@@ -252,10 +267,12 @@ export function apply(ctx, config = {}) {
       })
     } catch (cause) {
       // agent 或人看到的第一句话必须说明缺什么，而不是 fetch failed。
-      throw new Error(
+      const unreachable = new Error(
         `连不上 sd-server（${base}）：${cause?.message ?? cause}。`
         + '引擎要先部署并启动，见插件的 docs/ENGINE.md；面板上的「启动服务」需要配置 serverBin。',
       )
+      unreachable.status = 502
+      throw unreachable
     }
     const text = await response.text()
     let payload
@@ -266,7 +283,9 @@ export function apply(ctx, config = {}) {
     }
     if (!response.ok) {
       const detail = payload?.error?.message ?? payload?.error ?? text.slice(0, 300)
-      throw new Error(`sd-server ${response.status}: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`)
+      const upstream = new Error(`sd-server ${response.status}: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`)
+      upstream.status = 502
+      throw upstream
     }
     return payload
   }
@@ -293,6 +312,17 @@ export function apply(ctx, config = {}) {
         .catch(() => {})
     }, 400)
     saveTimer.unref?.()
+  }
+
+  /**
+   * 图库被截断、或条目本来就丢了的时候，把草稿里指向不存在素材的 id 清掉。
+   * 留着它们的后果很难看：`canSend` 永远 false（按钮永久禁用），
+   * 而素材行是 `refs.map(byId).filter(Boolean)`——那张图根本不会显示出来。
+   */
+  const pruneRefs = entry => {
+    if (!Array.isArray(entry.draft?.refs)) return
+    const known = new Set(entry.library.map(item => item.id))
+    entry.draft.refs = entry.draft.refs.filter(id => known.has(id))
   }
 
   const hydrate = async () => {
@@ -324,6 +354,7 @@ export function apply(ctx, config = {}) {
           sessions.get(id).library.unshift(item)
           sessions.get(id).draft.refs = [item.id]
         }
+        pruneRefs(sessions.get(id))
       }
     } catch {
       // 首次运行、文件缺失或损坏都按空状态开始。
@@ -356,31 +387,45 @@ export function apply(ctx, config = {}) {
 
   const itemId = seed => `img_${createHash('sha1').update(String(seed)).digest('hex').slice(0, 12)}`
 
+  /**
+   * 按图库 id 取一张图的内容。**不缓存 buffer**：240 条 2K PNG 常驻内存能到 GB 级，
+   * 而磁盘就在旁边——读一次几毫秒，客户端自己会缓存 blob URL。
+   */
   const imageEntry = async key => {
-    const known = images.get(key)
-    if (known?.buffer !== undefined) return known
-    let path = known?.path
-    if (path === undefined) {
-      // 重启后内存里没有缓存，按 id 去图库找相对路径
-      for (const entry of sessions.values()) {
-        const item = entry.library.find(candidate => candidate.id === key)
-        if (item !== undefined) { path = join(outputDir, item.path); break }
+    for (const entry of sessions.values()) {
+      const item = entry.library.find(candidate => candidate.id === key)
+      if (item === undefined) continue
+      const path = join(outputDir, item.path)
+      try {
+        return { buffer: await readFile(path), path, mime: mimeOf(item.path) }
+      } catch {
+        return undefined
       }
     }
-    if (path === undefined) return undefined
-    try {
-      const buffer = await readFile(path)
-      const entry = { buffer, path, mime: 'image/png' }
-      images.set(key, entry)
-      return entry
-    } catch {
-      return undefined
+    return undefined
+  }
+
+  /**
+   * 面板上唯一的错误出口。主机这边算出来的原因（任务失败、服务异常）必须走到人眼前：
+   * 之前 `running.error` 和 `server.error` 都算好了、送出去了，界面一个都没渲染，
+   * 于是「失败」在界面上表现为一枚红边小戳加一个永远转的圈。
+   */
+  const noticeFor = sessionId => {
+    const run = runs.get(sessionId)
+    if (run !== undefined && run.status === 'failed' && typeof run.error === 'string') {
+      return { level: 'error', source: 'job', text: `这张没出成：${run.error}` }
     }
+    if (server.status === 'error' && typeof server.error === 'string' && server.error !== '') {
+      return { level: 'error', source: 'server', text: server.error }
+    }
+    return undefined
   }
 
   const view = sessionId => {
     const entry = stateOf(sessionId)
-    const running = runningJob(sessionId)
+    const run = runningJob(sessionId)
+    // 失败的那一次不再算「正在跑」：否则生成键一直禁用，下一次提交还报「上一张还在跑」。
+    const running = run !== null && run.status !== 'failed' ? run : null
     const value = {
       draft: entry.draft,
       draftBy: entry.draftBy ?? 'human',
@@ -404,17 +449,16 @@ export function apply(ctx, config = {}) {
         status: server.status,
         pid: server.pid ?? ownedPid ?? null,
         error: server.error ?? null,
-        manageable: serverBin !== '',
         owned: ownedPid !== undefined || child !== undefined,
       },
     }
     if (running !== null) value.running = running
+    const notice = noticeFor(sessionId)
+    if (notice !== undefined) value.notice = notice
     return value
   }
 
-  /** Poll one job to a terminal state, storing images and updating the record. */
-  // 服务进程没了，正在跑的任务不可能再有结果，立刻判失败并说明原因。
-  /** 正在跑的那一次执行；跑完变成图库条目，这里清空。 */
+  /** 正在跑的那一次执行，按会话索引；跑完变成图库条目，这里清空。 */
   const runs = new Map()
   const runningJob = sessionId => {
     const run = runs.get(sessionId)
@@ -426,14 +470,28 @@ export function apply(ctx, config = {}) {
     return value
   }
 
+  /**
+   * 判失败。「失败」不等于「还在跑」：留 15 秒让面板读到原因，然后消失，
+   * 下一次提交照常放行。之前三条失败路径都只是 return，run 永远留在 runs 里，
+   * 于是这个会话的生成键永久禁用、下一次提交报「上一张还在跑」。
+   */
+  const failRun = (sessionId, run, reason) => {
+    run.status = 'failed'
+    run.error = String(reason ?? 'unknown')
+    delete run.progress
+    setTimeout(() => { if (runs.get(sessionId) === run) runs.delete(sessionId) }, 15_000)
+  }
+
   const failRunning = reason => {
-    for (const [sessionId, run] of runs) {
-      run.status = 'failed'
-      run.error = reason
-      delete run.progress
-      // 失败留一会儿让面板读到，然后消失
-      setTimeout(() => { if (runs.get(sessionId) === run) runs.delete(sessionId) }, 15_000)
+    for (const [sessionId, run] of runs) failRun(sessionId, run, reason)
+  }
+
+  /** 引擎只有一张卡：全局同一时刻只允许一个作业，两个会话同时打进去就是 OOM。 */
+  const busyElsewhere = sessionId => {
+    for (const [id, run] of runs) {
+      if (id !== sessionId && run.status !== 'failed') return id
     }
+    return undefined
   }
 
   const track = async (sessionId, run) => {
@@ -444,8 +502,7 @@ export function apply(ctx, config = {}) {
       try {
         job = await call(`/sdcpp/v1/jobs/${encodeURIComponent(run.id)}`)
       } catch (error) {
-        run.status = 'failed'
-        run.error = String(error?.message ?? error)
+        failRun(sessionId, run, error?.message ?? error)
         return run
       }
       run.progress = job.progress ?? null
@@ -454,12 +511,14 @@ export function apply(ctx, config = {}) {
           ? Math.round((job.completed - job.started) / 100) / 10
           : undefined
         const stamp = new Date(run.createdAt).toISOString().replace(/[:.]/g, '-').slice(0, 19)
+        const tag = String(run.id).replace(/[^a-z0-9]/gi, '').slice(0, 8)
         await mkdir(outputDir, { recursive: true })
         const added = []
         for (const image of job.result?.images ?? []) {
           const index = image.index ?? added.length
           const buffer = Buffer.from(image.b64_json, 'base64')
-          const name = `${stamp}-${run.who}-${index}.png`
+          // 同秒同人的两次运行会撞名：带上作业 id 的片段。
+          const name = `${stamp}-${run.who}-${tag}-${index}.png`
           await writeFile(join(outputDir, name), buffer)
           const item = {
             id: itemId(`${run.id}:${index}`),
@@ -474,68 +533,69 @@ export function apply(ctx, config = {}) {
             createdAt: run.createdAt,
           }
           if (seconds !== undefined) item.seconds = seconds
-          images.set(item.id, { buffer, path: join(outputDir, name), mime: 'image/png' })
           entry.library.unshift(item)
           added.push(item)
         }
-        if (entry.library.length > MAX_JOBS) entry.library.length = MAX_JOBS
+        if (entry.library.length > MAX_JOBS) {
+          entry.library.length = MAX_JOBS
+          pruneRefs(entry)
+        }
         runs.delete(sessionId)
         save()
         return { status: 'completed', items: added, seconds }
       }
       if (job.status === 'failed' || job.status === 'cancelled') {
-        run.status = job.status
-        run.error = job.error?.message ?? job.error?.code ?? job.status
+        failRun(sessionId, run, job.error?.message ?? job.error?.code ?? job.status)
         save()
         return { status: job.status, error: run.error }
       }
       await new Promise(resolve => setTimeout(resolve, POLL_MS))
     }
-    run.status = 'failed'
-    run.error = 'timeout waiting for the job'
+    failRun(sessionId, run, '等太久（15 分钟）还没出完')
     return { status: 'failed', error: run.error }
   }
 
-  /**
-   * 面板里用户写 @1 / @2，引擎要的是 <Picture 1> / <Picture 2>。
-   * 序号就是素材顺序，越界直接报错，不静默丢掉引用。
-   */
-  const translateRefs = (text, count) => String(text).replace(/@(\d+)/g, (match, digits) => {
-    const n = Number(digits)
-    if (n < 1 || n > count) {
-      throw new Error(count === 0
-        ? `提示词里的 ${match} 需要素材，但当前没有素材`
-        : `提示词里的 ${match} 超出素材数量（当前 ${count} 张）`)
-    }
-    return `<Picture ${n}>`
-  })
-
   const submit = async (sessionId, who, overrides) => {
     const entry = stateOf(sessionId)
-    const draft = { ...entry.draft, ...overrides }
+    const draft = { ...entry.draft, ...(overrides ?? {}) }
     if (typeof draft.prompt !== 'string' || draft.prompt.trim() === '') {
       throw new Error('prompt is empty')
     }
-    if (runs.has(sessionId)) throw new Error('上一张还在跑')
-    const refIdsForPrompt = Array.isArray(draft.refs) ? draft.refs : []
+    const previous = runs.get(sessionId)
+    if (previous !== undefined) {
+      if (previous.status !== 'failed') throw new Error('上一张还在跑')
+      runs.delete(sessionId) // 失败的那条已经展示过了，不该继续占着锁
+    }
+    const elsewhere = busyElsewhere(sessionId)
+    if (elsewhere !== undefined) {
+      throw new Error(`引擎正在给另一个会话出图（${elsewhere.slice(0, 8)}…）。一张卡同时只跑一个作业，等它出完再提。`)
+    }
+    // 参数在进引擎之前校验：引擎的报错对人和 agent 都不好读。
+    const width = coerceParam('width', draft.width)
+    const height = coerceParam('height', draft.height)
+    const steps = coerceParam('steps', draft.steps)
+    const cfg = coerceParam('cfg', draft.cfg)
+    const seed = coerceParam('seed', draft.seed)
+    const batch = coerceParam('batch', draft.batch)
+    const refIds = Array.isArray(draft.refs) ? draft.refs : []
     const body = {
-      prompt: translateRefs(draft.prompt, refIdsForPrompt.length),
+      prompt: translateRefs(draft.prompt, refIds.length),
       negative_prompt: draft.negativePrompt ?? '',
-      width: draft.width,
-      height: draft.height,
-      seed: draft.seed,
-      batch_count: draft.batch,
+      width,
+      height,
+      seed,
+      batch_count: batch,
       sample_params: {
         sample_method: 'euler',
-        sample_steps: draft.steps,
-        custom_sigmas: TURBO_SIGMAS,
-        guidance: { txt_cfg: draft.cfg },
+        sample_steps: steps,
+        // sigma 表就是 8 步的调度：步数不是 8 还硬塞这张表，等于告诉引擎「走 8 步」。
+        ...(steps === TURBO_STEPS ? { custom_sigmas: TURBO_SIGMAS } : {}),
+        guidance: { txt_cfg: cfg },
       },
       output_format: 'png',
       preview: 'none',
     }
     // 素材按图库 id 取出内容；一张也没有就是纯文生图
-    const refIds = Array.isArray(draft.refs) ? draft.refs : []
     if (refIds.length > 0) {
       const blobs = []
       for (const id of refIds) {
@@ -553,7 +613,7 @@ export function apply(ctx, config = {}) {
       who,
       status: 'queued',
       prompt: draft.prompt,
-      params: { width: draft.width, height: draft.height, steps: draft.steps, cfg: draft.cfg, seed: draft.seed, batch: draft.batch },
+      params: { width, height, steps, cfg, seed, batch },
       refs: refIds,
       createdAt: Date.now(),
     }
@@ -574,7 +634,8 @@ export function apply(ctx, config = {}) {
         continue
       }
       if (field === 'prompt' || field === 'negativePrompt') next[field] = String(value)
-      else next[field] = Number(value)
+      // 越界就抛错：静默存下 NaN 会让「生成」在很久以后莫名失败。
+      else next[field] = coerceParam(field, value)
     }
     entry.draft = next
     entry.draftBy = by
@@ -598,7 +659,9 @@ export function apply(ctx, config = {}) {
           const body = methods.includes('POST') ? await request.json().catch(() => ({})) : {}
           return json(await handler({ url, body }))
         } catch (error) {
-          return json({ error: String(error?.message ?? error) }, 400)
+          // 引擎连不上不是「请求写错了」：5xx 让客户端和日志能区分。
+          const status = Number.isInteger(error?.status) ? error.status : 400
+          return json({ error: String(error?.message ?? error) }, status)
         }
       },
     }), `image-gen: ${path}`)
@@ -607,38 +670,6 @@ export function apply(ctx, config = {}) {
 
   const sessionFrom = url => url.searchParams.get('session') ?? 'default'
 
-  // 「拿这张继续改」：把生成结果变成参考图，草稿切到编辑模式。
-  /** 从文件头读宽高；认不出就留 0，界面会省略尺寸。 */
-  const imageSize = bytes => {
-    try {
-      if (bytes.length > 24 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
-        return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
-      }
-      if (bytes[0] === 0xff && bytes[1] === 0xd8) {
-        let offset = 2
-        while (offset + 9 < bytes.length) {
-          if (bytes[offset] !== 0xff) { offset += 1; continue }
-          const marker = bytes[offset + 1]
-          const length = bytes.readUInt16BE(offset + 2)
-          if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
-            return { width: bytes.readUInt16BE(offset + 7), height: bytes.readUInt16BE(offset + 5) }
-          }
-          offset += 2 + length
-        }
-      }
-      if (bytes.length > 30 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') {
-        if (bytes.toString('ascii', 12, 16) === 'VP8X') {
-          const w = 1 + (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16))
-          const h = 1 + (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16))
-          return { width: w, height: h }
-        }
-      }
-    } catch {
-      // 认不出就当未知尺寸
-    }
-    return { width: 0, height: 0 }
-  }
-
   // 导入一张磁盘上的图，成为图库条目（kind=imported）。
   const importBuffer = async (sessionId, bytes, ext) => {
     const entry = stateOf(sessionId)
@@ -646,12 +677,17 @@ export function apply(ctx, config = {}) {
     const safeExt = ['png', 'jpg', 'jpeg', 'webp'].includes(String(ext).toLowerCase())
       ? String(ext).toLowerCase().replace('jpeg', 'jpg')
       : 'png'
+    const id = itemId(`import:${name}`)
+    // 同一张图导入两次是常事（拖两次、agent 重试一次）。id 由内容决定，
+    // 不查重就会在同一个 id 下压两条条目：React key 冲突、refs 去重让第二张永远选不上。
+    const existing = entry.library.find(item => item.id === id)
+    if (existing !== undefined) return existing
     await mkdir(join(outputDir, 'library'), { recursive: true })
     const path = join('library', `${name}.${safeExt}`)
     await writeFile(join(outputDir, path), bytes)
     const size = imageSize(bytes)
     const item = {
-      id: itemId(`import:${name}`),
+      id,
       kind: 'imported',
       path,
       width: size.width,
@@ -659,7 +695,6 @@ export function apply(ctx, config = {}) {
       createdAt: Date.now(),
     }
     entry.library.unshift(item)
-    images.set(item.id, { buffer: bytes, path: join(outputDir, path), mime: `image/${safeExt}` })
     save()
     return item
   }
@@ -899,15 +934,20 @@ export function apply(ctx, config = {}) {
           promptBy: { type: 'string' },
           server: { type: 'object', additionalProperties: true },
           running: { type: 'object', additionalProperties: true },
+          notice: { type: 'object', additionalProperties: true },
           library: { type: 'array', items: { type: 'object', additionalProperties: true } },
         },
         required: ['draft', 'library'],
       },
       render: (args, value) => [{
         type: 'text',
-        text: `draft ${JSON.stringify(value.draft)}\n` + value.library
-          .map(item => `${item.id} ${item.kind} ${item.width}x${item.height} ${(item.prompt ?? item.path ?? '').slice(0, 60)}`)
-          .join('\n'),
+        // view() 不输出 path（图库条目存的是相对路径，内部细节），
+        // 所以这里只能靠 prompt / 尺寸 来标识一条；导入的图没有 prompt。
+        text: `draft ${JSON.stringify(value.draft)}\n`
+          + (value.notice == null ? '' : `notice ${value.notice.text}\n`)
+          + value.library
+            .map(item => `${item.id} ${item.kind} ${item.width}x${item.height} ${(item.prompt ?? (item.kind === 'imported' ? '（导入的图）' : '')).slice(0, 60)}`.trimEnd())
+            .join('\n'),
       }],
     },
     async execute(args, exec) {
