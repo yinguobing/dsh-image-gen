@@ -377,6 +377,8 @@ window.__ModuleLoader__.load({
       .qt-refk { flex:0 0 auto; width:34px; font:300 11px/1 var(--qt-f-hei); color:var(--qt-muted) }
       .qt-refs { display:flex; align-items:center; gap:6px; flex-wrap:wrap; min-width:0 }
       .qt-refitem { position:relative; width:44px; height:44px; flex:0 0 auto; border:1px solid var(--qt-hairline); overflow:hidden }
+      .qt-refitem { cursor:pointer }
+      .qt-refitem:hover img { opacity:.82 }
       .qt-refitem img { width:100%; height:100%; object-fit:cover; display:block }
       .qt-refitem b {
         position:absolute; left:3px; bottom:3px; min-width:14px; height:14px;
@@ -560,12 +562,18 @@ window.__ModuleLoader__.load({
     }
 
     /** 一个缩略图。useImageSrc 放在组件里，避免在 map 中调用钩子。 */
+    // 用 div 而不是 button：素材缩略图里还要放「移出」按钮，嵌套按钮是非法 HTML。
     function Thumb({ id, className, title, kind, on, order, onClick, children }) {
       const src = useImageSrc(id)
-      const props = { type: 'button', className, title, onClick }
+      const props = {
+        className, title, onClick, role: 'button', tabIndex: 0,
+        onKeyDown: event => {
+          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onClick?.() }
+        },
+      }
       if (kind !== undefined) props['data-kind'] = kind
       if (on !== undefined) props['data-on'] = on ? '1' : '0'
-      return h('button', props,
+      return h('div', props,
         src == null ? null : h('img', { src, alt: '' }),
         order == null ? null : h('b', null, String(order)),
         children)
@@ -749,7 +757,45 @@ window.__ModuleLoader__.load({
         void push({ refs: [...refs, id] })
       }
 
-      const dropRef = id => { void push({ refs: refs.filter(item => item !== id) }) }
+      const insertRef = n => {
+        const el = promptRef.current
+        const token = `@${n}`
+        if (el == null) { void push({ prompt: `${prompt}${prompt.endsWith(' ') || prompt === '' ? '' : ' '}${token} ` }); return }
+        const start = el.selectionStart ?? prompt.length
+        const end = el.selectionEnd ?? start
+        const next = `${prompt.slice(0, start)}${token} ${prompt.slice(end)}`
+        void push({ prompt: next })
+        requestAnimationFrame(() => {
+          el.focus()
+          el.setSelectionRange(start + token.length + 1, start + token.length + 1)
+        })
+      }
+
+      // 移出一张素材时，提示词里的序号要跟着重排：用户指的是「那张图」，不是「那个数字」
+      const dropRef = id => {
+        const index = refs.indexOf(id)
+        const next = refs.filter(item => item !== id)
+        let rewritten = prompt
+        if (index >= 0 && prompt.includes('@')) {
+          rewritten = prompt
+            .replace(/@(\d+)/g, (match, digits) => {
+              const n = Number(digits)
+              if (n === index + 1) return ''
+              return n > index + 1 ? `@${n - 1}` : match
+            })
+            .replace(/[ \t]{2,}/g, ' ')
+            .replace(/\s+([，。、；])/g, '$1')
+            .trim()
+        }
+        const patch = { refs: next }
+        if (rewritten !== prompt) {
+          patch.prompt = rewritten
+          if (new RegExp(`@${index + 1}(?!\\d)`).test(prompt)) {
+            setError(`已移出素材，提示词里引用它的 @${index + 1} 也一并删掉了`)
+          }
+        }
+        void push(patch)
+      }
 
       const importFile = event => {
         const file = event.target.files?.[0]
@@ -853,15 +899,18 @@ window.__ModuleLoader__.load({
       const refRow = items.length === 0
         ? h('div', { className: 'qt-refempty' },
           h('span', { className: 'qt-refk' }, '素材'),
-          h('button', { type: 'button', className: 'qt-refadd', onClick: openPicker }, '＋'),
-          h('span', { className: 'v' }, '空着就是文生图'))
+          h('button', { type: 'button', className: 'qt-refadd', onClick: openPicker }, '＋'))
         : h('div', { className: 'qt-refrow' },
           h('span', { className: 'qt-refk' }, '素材'),
           h('div', { className: 'qt-refs' },
             items.map((item, index) => h(Thumb, {
               key: item.id, id: item.id, className: 'qt-refitem', order: index + 1,
-              title: item.prompt ?? '', onClick: () => dropRef(item.id),
-            })),
+              title: `插入 @${index + 1}`,
+              onClick: () => insertRef(index + 1),
+            }, h('button', {
+              type: 'button', className: 'qt-drop', title: '移出素材',
+              onClick: event => { event.stopPropagation(); dropRef(item.id) },
+            }, '×'))),
             h('button', { type: 'button', className: 'qt-refadd', onClick: openPicker }, '＋')))
 
       const colophon = latest == null ? null : h('div', { className: 'qt-colophon' },
@@ -934,7 +983,9 @@ window.__ModuleLoader__.load({
               h('div', { className: 'qt-promptwrap' },
                 h('textarea', {
                   className: 'qt-prompt', ref: promptRef, rows: 2,
-                  placeholder: items.length > 0 ? '把这张照片改成…' : '写一句你想要的画面',
+                  placeholder: items.length > 0
+                    ? `把 @1 改成…`
+                    : '写一句你想要的画面',
                   value: prompt,
                   onChange: event => { void push({ prompt: event.target.value }) },
                 })),

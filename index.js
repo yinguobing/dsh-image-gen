@@ -439,6 +439,20 @@ export function apply(ctx, config = {}) {
     return { status: 'failed', error: run.error }
   }
 
+  /**
+   * 面板里用户写 @1 / @2，引擎要的是 <Picture 1> / <Picture 2>。
+   * 序号就是素材顺序，越界直接报错，不静默丢掉引用。
+   */
+  const translateRefs = (text, count) => String(text).replace(/@(\d+)/g, (match, digits) => {
+    const n = Number(digits)
+    if (n < 1 || n > count) {
+      throw new Error(count === 0
+        ? `提示词里的 ${match} 需要素材，但当前没有素材`
+        : `提示词里的 ${match} 超出素材数量（当前 ${count} 张）`)
+    }
+    return `<Picture ${n}>`
+  })
+
   const submit = async (sessionId, who, overrides) => {
     const entry = stateOf(sessionId)
     const draft = { ...entry.draft, ...overrides }
@@ -446,8 +460,9 @@ export function apply(ctx, config = {}) {
       throw new Error('prompt is empty')
     }
     if (runs.has(sessionId)) throw new Error('上一张还在跑')
+    const refIdsForPrompt = Array.isArray(draft.refs) ? draft.refs : []
     const body = {
-      prompt: draft.prompt,
+      prompt: translateRefs(draft.prompt, refIdsForPrompt.length),
       negative_prompt: draft.negativePrompt ?? '',
       width: draft.width,
       height: draft.height,
