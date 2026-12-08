@@ -183,7 +183,12 @@ git push                          # pages workflow 自动重新部署
 
 ### 一次性配置
 
-1. 仓库 **Settings → Pages → Source** 选 **GitHub Actions**（不选的话 `pages` workflow 会失败）
+1. 仓库 **Settings → Pages → Source** 选 **GitHub Actions**（不选的话 `pages` workflow 会失败，
+   报 `Get Pages site failed ... Not Found`）。等价的一条命令：
+
+   ```bash
+   gh api -X POST repos/yinguobing/dsh-image-gen/pages -f build_type=workflow
+   ```
 2. 推一次 `site/` 的改动，workflow 跑完索引就在
    `https://yinguobing.github.io/dsh-image-gen/index.json`
 3. 在 DSH 里：插件 → 实验性插件 → 打开**自定义插件索引** → 发现 → 添加索引源 → 填上面那个 URL
