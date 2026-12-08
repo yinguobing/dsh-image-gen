@@ -27,7 +27,7 @@ const DEFAULT_DRAFT = {
   refs: [],
   width: 1024,
   height: 1024,
-  steps: 8,
+  steps: TURBO_STEPS,
   cfg: 1,
   seed: -1,
   batch: 1,
@@ -336,6 +336,9 @@ export function apply(ctx, config = {}) {
         // 老草稿里的 mode / refImage 已经由 refs 取代，迁移后丢掉
         delete restored.mode
         delete restored.refImage
+        // 实测：custom_sigmas 的长度才是真正的步数（引擎按表走，sample_steps 被忽略）。
+        // 所以老草稿里存的 16 步从来只是个数，归位到表长。
+        restored.steps = TURBO_STEPS
         sessions.set(id, {
           draft: restored,
           draftBy: entry.draftBy ?? 'human',
@@ -573,7 +576,6 @@ export function apply(ctx, config = {}) {
     // 参数在进引擎之前校验：引擎的报错对人和 agent 都不好读。
     const width = coerceParam('width', draft.width)
     const height = coerceParam('height', draft.height)
-    const steps = coerceParam('steps', draft.steps)
     const cfg = coerceParam('cfg', draft.cfg)
     const seed = coerceParam('seed', draft.seed)
     const batch = coerceParam('batch', draft.batch)
@@ -587,9 +589,10 @@ export function apply(ctx, config = {}) {
       batch_count: batch,
       sample_params: {
         sample_method: 'euler',
-        sample_steps: steps,
-        // sigma 表就是 8 步的调度：步数不是 8 还硬塞这张表，等于告诉引擎「走 8 步」。
-        ...(steps === TURBO_STEPS ? { custom_sigmas: TURBO_SIGMAS } : {}),
+        // 这张表定义的就是 8 步：引擎按 sigmas 走，sample_steps 被忽略（实测 jobs 报
+        // total: 8 steps）。所以步数不是旋钮，别让界面和 agent 以为它是。
+        sample_steps: TURBO_STEPS,
+        custom_sigmas: TURBO_SIGMAS,
         guidance: { txt_cfg: cfg },
       },
       output_format: 'png',
@@ -613,7 +616,7 @@ export function apply(ctx, config = {}) {
       who,
       status: 'queued',
       prompt: draft.prompt,
-      params: { width, height, steps, cfg, seed, batch },
+      params: { width, height, steps: TURBO_STEPS, cfg, seed, batch },
       refs: refIds,
       createdAt: Date.now(),
     }
@@ -633,6 +636,7 @@ export function apply(ctx, config = {}) {
         next.refs = value.map(String).filter(id => known.has(id))
         continue
       }
+      if (field === 'steps') { next.steps = TURBO_STEPS; continue }
       if (field === 'prompt' || field === 'negativePrompt') next[field] = String(value)
       // 越界就抛错：静默存下 NaN 会让「生成」在很久以后莫名失败。
       else next[field] = coerceParam(field, value)
@@ -879,7 +883,7 @@ export function apply(ctx, config = {}) {
         negativePrompt: { type: 'string', description: 'Override the draft negative prompt.' },
         width: { type: 'number', description: 'Image width in pixels; multiples of 16, 1024-2752.' },
         height: { type: 'number', description: 'Image height in pixels; multiples of 16, 1024-2752.' },
-        steps: { type: 'number', description: 'Denoising steps. The Turbo schedule expects 8.' },
+        steps: { type: 'number', description: 'Ignored: the Turbo sigma table pins sampling to 8 steps. Kept for compatibility.' },
         cfg: { type: 'number', description: 'Text guidance scale. The Turbo schedule expects 1.' },
         seed: { type: 'number', description: 'Random seed; -1 picks one.' },
         batch: { type: 'number', description: 'How many images to render (1-4).' },

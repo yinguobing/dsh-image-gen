@@ -17,7 +17,6 @@ window.__ModuleLoader__.load({
       ['9:16', 1536, 2752],
     ]
     const SCALES = [[0.5, '1K'], [0.75, '1.5K'], [1, '2K']]
-    const STEPS = [4, 6, 8, 10, 12, 16, 20]
     const BATCH = [1, 2, 3, 4]
 
     const snap16 = value => Math.max(512, Math.round(value / 16) * 16)
@@ -367,30 +366,11 @@ window.__ModuleLoader__.load({
       .qt-chipbtn:hover { border-color:var(--qt-muted) }
       .qt-chipbtn[aria-pressed="true"] { background:var(--qt-ink); border-color:var(--qt-ink); color:var(--qt-paper); font-weight:500 }
       .qt-note { font:300 10.5px/1 var(--qt-f-hei); color:var(--qt-muted); margin-left:auto; white-space:nowrap; font-variant-numeric:tabular-nums }
-
-      .qt-dd { position:relative }
-      .qt-ddbtn {
-        height:28px; min-width:68px; padding:0 9px; border:1px solid var(--qt-hairline);
-        background:transparent; color:var(--qt-ink); font:400 11px/1 var(--qt-f-hei);
-        cursor:pointer; display:inline-flex; align-items:center; justify-content:space-between;
-        gap:8px; font-variant-numeric:tabular-nums;
+      /* 固定事实，不是控件：同位数字用同一套字，但没有边框和光标 */
+      .qt-fix {
+        display:inline-flex; align-items:center; height:28px; padding:1px 2px 0;
+        font:400 11px/1 var(--qt-f-hei); color:var(--qt-ink2); font-variant-numeric:tabular-nums;
       }
-      .qt-ddbtn:hover { border-color:var(--qt-muted) }
-      .qt-ddbtn[aria-expanded="true"] { border-color:var(--qt-ink) }
-      .qt-ddbtn i { font-style:normal; font-size:7px; color:var(--qt-muted); line-height:1 }
-      .qt-ddmenu {
-        position:absolute; left:0; bottom:calc(100% + 5px); z-index:30; min-width:max(100%,88px);
-        display:flex; flex-direction:column; background:var(--qt-paper);
-        border:1px solid var(--qt-ink); padding:3px; box-shadow:0 6px 18px rgba(0,0,0,.22);
-      }
-      .qt-dditem {
-        display:flex; justify-content:space-between; gap:12px; padding:5px 8px;
-        border:0; background:transparent; color:var(--qt-ink);
-        font:400 11px/1 var(--qt-f-hei); cursor:pointer; text-align:left;
-        font-variant-numeric:tabular-nums;
-      }
-      .qt-dditem:hover { background:var(--qt-wash) }
-      .qt-dditem[data-on="1"] { background:var(--qt-ink); color:var(--qt-paper) }
 
       .qt-seedin {
         height:28px; width:84px; padding:0 8px; border:1px solid var(--qt-hairline);
@@ -545,7 +525,7 @@ window.__ModuleLoader__.load({
         .qt-seal, .qt-no { width:13px; height:13px; min-width:13px; margin:3px; font-size:8px }
         .qt-chipbtn { height:24px; min-width:22px; padding:0 5px; font-size:10.5px }
         .qt-seg { gap:2px }
-        .qt-ddbtn, .qt-seedin, .qt-ghost { height:24px }
+        .qt-seedin, .qt-ghost { height:24px }
         .qt-row { grid-template-columns:30px minmax(0,1fr); gap:6px }
       }
       @media (prefers-reduced-motion: reduce) {
@@ -714,7 +694,6 @@ window.__ModuleLoader__.load({
       const [picked, setPicked] = React.useState([])
       const [viewing, setViewing] = React.useState(null)
       const [pickOrigin, setPickOrigin] = React.useState('gen')
-      const [menu, setMenu] = React.useState(false)
       const [rewriting, setRewriting] = React.useState(false)
       /** 人正在打字时，agent 写回的新提示词先挂起，别把输入框里的句子换掉 */
       const [remotePrompt, setRemotePrompt] = React.useState(null)
@@ -1013,8 +992,9 @@ window.__ModuleLoader__.load({
 
       const currentRatio = ratioOf(draft.width, draft.height)
       const currentScale = scaleOf(draft.width, draft.height)
-      // 显示**真的**那个值：AI 可以把步数设成 9，而菜单里只有 8/10/12…
-      const activeStep = Number.isFinite(draft.steps) ? draft.steps : 8
+      // 步数由宿主的调度表定死（实测引擎按 sigmas 走，sample_steps 被忽略）。
+      // 这里只显示服务端给的值：单一来源，改表不用改界面。
+      const activeStep = Number.isFinite(draft.steps) ? `${draft.steps} 步` : '…'
 
       // ── 台口右端的动作随模式换 ────────────────────────────────
       const mode = current != null ? 'view' : view === 'lib' ? (pick ? 'pick' : 'lib') : 'gen'
@@ -1364,18 +1344,9 @@ window.__ModuleLoader__.load({
                   h('div', { className: 'qt-row' },
                     h('span', { className: 'qt-k' }, '步数'),
                     h('div', { className: 'qt-ctl' },
-                      h('div', { className: 'qt-dd' },
-                        h('button', {
-                          type: 'button', className: 'qt-ddbtn', 'aria-expanded': String(menu),
-                          onClick: () => setMenu(open => !open),
-                        }, `${activeStep} 步`, h('span', null, '▾')),
-                        menu ? h('div', { className: 'qt-ddmenu' },
-                          STEPS.map(step => h('button', {
-                            key: step, type: 'button', className: 'qt-dditem',
-                            'data-on': step === activeStep ? '1' : '0',
-                            onClick: () => { setMenu(false); void push({ steps: step }) },
-                          }, `${step} 步`))) : null),
-                      h('span', { className: 'qt-k', style: { paddingLeft: 10 } }, '张数'),
+                      // 不是控件：Turbo 的调度表把步数定在 8，做成下拉只是骗人
+                      h('span', { className: 'qt-fix' }, activeStep),
+                      h('span', { className: 'qt-k' }, '张数'),
                       h('div', { className: 'qt-seg' },
                         BATCH.map(count => h('button', {
                           key: count, type: 'button', className: 'qt-chipbtn',
