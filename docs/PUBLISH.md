@@ -115,20 +115,40 @@ commit 钉都是按这个走的。发布完核对 workflow 的日志末尾有 `+
 别用自己的工作 profile 试——它会把这包换成 registry 版本，`link:` 没了，
 `patchReload: live` 也就断了。
 
+**顺序很重要**：`--from-default-profile` 会用模板**覆盖**整个 profile，所以先铺 profile、
+再装包。
+
 ```bash
-dsh --profile pubtest --from-default-profile web    # 拿 web 模板铺一个干净 profile
-dsh plugin --profile pubtest add @yinguobing/dsh-image-gen@0.1.1
-dsh --profile pubtest                                # 起来后在 插件 页打开它
+dsh --profile pubtest --from-default-profile web   # 铺一个干净 profile（这一条会启动它，起来后 Ctrl-C）
+dsh plugin --profile pubtest add @yinguobing/dsh-image-gen@0.1.0
 ```
 
-四件事都要眼见为实：
+`dsh plugin add` 除了装依赖，**还会把这个 bundle 选进** profile 的
+`dsh.profile.bundles`，不用手改 `package.json`。
+
+不开浏览器也能先验一层——组合出来的配置里必须有这一行：
+
+```bash
+dsh --profile pubtest --dump-config | tail -3
+# # == @yinguobing/dsh-image-gen
+# - id: image-gen
+#   name: '@yinguobing/dsh-image-gen'
+```
+
+退出码 0、没有 warning，就说明包能被解析、patch 能被应用。再 `dsh --profile pubtest`
+起来看界面。四件事都要眼见为实：
 
 1. 插件卡片上有**标题、描述、图标**（来自 `locale/*.json` + `exports`）
 2. 详情页能打开（`meta.detail` → `docs/DETAIL.md`）
 3. 右侧栏出现「图像生成」，台口、图库、`@` 补全都能用
 4. `image_generate` 能被 agent 调起来
 
-前三条只有**真的装过**才验得出来：`link:` 直接读仓库文件，`files` 过滤和 metadata 解析都是 registry 安装才走的路。
+前三条只有**真的装过**才验得出来：`link:` 直接读仓库文件，`files` 过滤和 metadata 解析
+都是 registry 安装才走的路。
+
+> **踩过一次的坑**：pnpm 有 `minimumReleaseAge`（新发布版本冷却期）。刚发完立刻装，
+> pnpm 可能拒绝这个版本；`dsh plugin add` 会自动把它写进 `minimumReleaseAgeExclude`
+> 放行。看到 `Added 1 entry to minimumReleaseAgeExclude` 是正常的，不是错误。
 
 验完删掉临时 profile（`~/.dsh/profiles/pubtest`）。
 
