@@ -767,7 +767,7 @@ window.__ModuleLoader__.load({
           void act('qwenImage.useAsRef', { key }, '转为参考图')
           return
         }
-        void push({ mode })
+        void push(mode === 'generate' ? { mode, refImage: '' } : { mode })
       }
 
       const pickRef = event => {

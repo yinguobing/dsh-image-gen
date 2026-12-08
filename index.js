@@ -399,9 +399,11 @@ export function apply(ctx, config = {}) {
       preview: 'none',
     }
     // 参考图存在磁盘上，提交时才读并转 base64：状态文件里只留一个相对路径。
+    // 模式决定发不发参考图：生成模式下草稿里可能还留着上一次的参考图，
+    // 那是给编辑模式备用的，不能带进文生图。
     if (refBytes !== undefined) {
       body.ref_images = [refBytes.toString('base64')]
-    } else if (draft.refImage) {
+    } else if (draft.mode === 'edit' && draft.refImage) {
       const bytes = await readFile(join(outputDir, draft.refImage))
       body.ref_images = [bytes.toString('base64')]
     }
@@ -434,6 +436,9 @@ export function apply(ctx, config = {}) {
       }
       else next[field] = Number(patch[field])
     }
+    // 不变式：生成模式下草稿里不留参考图。切回编辑时面板会自动代入当前帧，
+    // 所以清掉不会丢东西；留着反而会让「生成」和「编辑」两种状态混在一起。
+    if (next.mode === 'generate') next.refImage = ''
     entry.draft = next
     entry.draftBy = by
     if (Object.prototype.hasOwnProperty.call(patch, 'prompt')) entry.promptBy = by
