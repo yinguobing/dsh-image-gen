@@ -395,6 +395,7 @@ export function apply(ctx, config = {}) {
         }
         if (typeof item.prompt === 'string' && item.prompt !== '') value.prompt = item.prompt
         if (item.params != null) value.params = item.params
+        if (Array.isArray(item.refs) && item.refs.length > 0) value.refs = item.refs
         if (item.who != null) value.who = item.who
         if (typeof item.seconds === 'number') value.seconds = item.seconds
         return value

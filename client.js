@@ -557,6 +557,11 @@ window.__ModuleLoader__.load({
       .qt-viewer .qt-verse {
         display:block; -webkit-line-clamp:none; -webkit-box-orient:initial; overflow:visible;
       }
+      .qt-refsrc {
+        flex:0 0 auto; display:flex; align-items:center; gap:9px;
+        padding:0 12px 10px;
+      }
+      .qt-refsrc .qt-refitem { width:38px; height:38px }
       .qt-hchev {
         width:18px; height:20px; padding:0; border:0; background:transparent;
         color:var(--qt-muted); cursor:pointer; font:400 14px/1 var(--qt-f-hei);
@@ -1144,6 +1149,14 @@ window.__ModuleLoader__.load({
             h('div', { className: 'qt-viewer' },
               h('div', { className: 'qt-viewimg' },
                 viewingSrc == null ? null : h('img', { src: viewingSrc, alt: '' })),
+              (Array.isArray(current.refs) && current.refs.length > 0) ? h('div', { className: 'qt-refsrc' },
+                h('span', { className: 'qt-refk' }, '来源'),
+                h('div', { className: 'qt-refs' },
+                  current.refs.map((id, index) => h(Thumb, {
+                    key: id, id, className: 'qt-refitem', order: index + 1,
+                    title: `看 @${index + 1}`,
+                    onClick: () => setViewing(id),
+                  })))) : null,
               h('div', { className: 'qt-colophon' },
                 h('p', { className: 'qt-verse' }, current.prompt ?? ''),
                 h('div', { className: 'qt-meta' },
