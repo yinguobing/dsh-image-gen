@@ -540,8 +540,13 @@ window.__ModuleLoader__.load({
       .qt-libempty b { display:block; font:400 12px/1.6 var(--qt-f-hei); color:var(--qt-ink2) }
 
       /* ── 大图 ───────────────────────────────────────────── */
-      .qt-viewer { flex:1 1 auto; min-height:0; display:flex; flex-direction:column }
+      .qt-viewer { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; overflow:hidden }
       .qt-viewimg { flex:1 1 auto; min-height:0; display:flex; align-items:center; justify-content:center; padding:12px }
+      /* 大图页是来读这张图的：题跋不截断，太长就自己滚 */
+      .qt-viewer .qt-colophon { max-height:42%; overflow-y:auto; padding-bottom:16px }
+      .qt-viewer .qt-verse {
+        display:block; -webkit-line-clamp:none; -webkit-box-orient:initial; overflow:visible;
+      }
       .qt-viewimg img { max-width:100%; max-height:100%; object-fit:contain; display:block }
 
       /* ── 宽屏与窄屏 ─────────────────────────────────────── */
