@@ -299,7 +299,29 @@ window.__ModuleLoader__.load({
         opacity:0; pointer-events:none; transition:opacity .12s ease; z-index:30;
       }
       .qt-mini:hover::after, .qt-mini:focus-visible::after { opacity:1 }
-      .qt-promptwrap { border-bottom:1px solid var(--qt-hairline) }
+      .qt-promptwrap { position:relative; border-bottom:1px solid var(--qt-hairline) }
+      /* @ 补全浮层 */
+      .qt-atpop {
+        position:absolute; left:0; top:calc(100% + 3px); z-index:30;
+        display:flex; align-items:center; gap:6px; padding:7px;
+        background:var(--qt-paper); border:1px solid var(--qt-hairline);
+        box-shadow:0 8px 20px rgba(0,0,0,.3);
+      }
+      .qt-atitem {
+        position:relative; width:44px; height:44px; flex:0 0 auto; padding:0;
+        border:1px solid var(--qt-hairline); background:var(--qt-matte);
+        cursor:pointer; overflow:hidden;
+      }
+      .qt-atitem img { width:100%; height:100%; object-fit:cover; display:block }
+      .qt-atitem[data-on="1"] { outline:2px solid var(--qt-ink); outline-offset:-2px; border-color:var(--qt-ink) }
+      .qt-atno {
+        position:absolute; left:3px; bottom:3px; min-width:14px; height:14px;
+        display:flex; align-items:center; justify-content:center;
+        background:var(--qt-chip); color:var(--qt-muted);
+        font:500 9.5px/1 var(--qt-f-hei); font-variant-numeric:tabular-nums;
+      }
+      .qt-atitem[data-on="1"] .qt-atno { background:var(--qt-ink); color:var(--qt-paper) }
+      .qt-atempty { padding:4px 4px; font:300 11px/1.4 var(--qt-f-hei); color:var(--qt-muted) }
       .qt-prompt {
         display:block; width:100%; resize:none; border:0; background:transparent; outline:none;
         padding:2px 2px 8px; min-height:56px; max-height:360px; color:var(--qt-ink);
@@ -579,6 +601,17 @@ window.__ModuleLoader__.load({
         children)
     }
 
+    /** @ 补全里的一项：缩略图 + 序号。 */
+    function AtItem({ n, item, on, onPick }) {
+      const src = useImageSrc(item.id)
+      return h('button', {
+        type: 'button', className: 'qt-atitem', 'data-on': on ? '1' : '0',
+        onMouseDown: event => { event.preventDefault(); onPick(n) },
+      },
+        src == null ? null : h('img', { src, alt: '' }),
+        h('span', { className: 'qt-atno' }, String(n)))
+    }
+
     /** 舞台：最新一张结果，或正在显影的那一次。 */
     function Stage({ item, running, pct, onMakeRef }) {
       const src = useImageSrc(item?.id ?? null)
@@ -611,6 +644,9 @@ window.__ModuleLoader__.load({
       const [viewing, setViewing] = React.useState(null)
       const [menu, setMenu] = React.useState(false)
       const [rewriting, setRewriting] = React.useState(false)
+      /** 正在输入的 @ 引用：{start, end, query} | null */
+      const [atRef, setAtRef] = React.useState(null)
+      const [atIndex, setAtIndex] = React.useState(0)
       const sessionRef = React.useRef(sessionId)
       const stateRef = React.useRef(state)
       const dirty = React.useRef(false)
@@ -757,7 +793,32 @@ window.__ModuleLoader__.load({
         void push({ refs: [...refs, id] })
       }
 
+      const detectAt = (value, caret) => {
+        const upto = value.slice(0, caret)
+        const found = /(^|[\s（(，,、。；;])@(\d*)$/.exec(upto)
+        if (found == null) return null
+        return { start: caret - found[2].length - 1, end: caret, query: found[2] }
+      }
+
+      const applyAt = entry => {
+        if (atRef == null) return
+        const el = promptRef.current
+        const n = typeof entry === 'number' ? entry : Number(entry?.n)
+        if (!Number.isFinite(n)) return
+        const token = `@${n} `
+        const next = `${prompt.slice(0, atRef.start)}${token}${prompt.slice(atRef.end)}`
+        setAtRef(null)
+        void push({ prompt: next })
+        requestAnimationFrame(() => {
+          if (el == null) return
+          const caret = atRef.start + token.length
+          el.focus()
+          el.setSelectionRange(caret, caret)
+        })
+      }
+
       const insertRef = n => {
+        setAtRef(null)
         const el = promptRef.current
         const token = `@${n}`
         if (el == null) { void push({ prompt: `${prompt}${prompt.endsWith(' ') || prompt === '' ? '' : ' '}${token} ` }); return }
@@ -896,6 +957,11 @@ window.__ModuleLoader__.load({
 
       // ── 生成页 ────────────────────────────────────────────────
       const items = refs.map(id => byId.get(id)).filter(Boolean)
+      const atMatches = atRef == null
+        ? []
+        : items
+          .map((item, index) => ({ n: index + 1, item }))
+          .filter(entry => String(entry.n).startsWith(atRef.query))
       const refRow = items.length === 0
         ? h('div', { className: 'qt-refempty' },
           h('span', { className: 'qt-refk' }, '素材'),
@@ -987,8 +1053,44 @@ window.__ModuleLoader__.load({
                     ? `把 @1 改成…`
                     : '写一句你想要的画面',
                   value: prompt,
-                  onChange: event => { void push({ prompt: event.target.value }) },
-                })),
+                  onChange: event => {
+                    const value = event.target.value
+                    const caret = event.target.selectionStart ?? value.length
+                    void push({ prompt: value })
+                    setAtRef(detectAt(value, caret))
+                    setAtIndex(0)
+                  },
+                  onClick: event => {
+                    setAtRef(detectAt(event.currentTarget.value, event.currentTarget.selectionStart ?? 0))
+                  },
+                  onKeyDown: event => {
+                    if (atRef == null) return
+                    if (event.key === 'Escape') { setAtRef(null); return }
+                    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+                      event.preventDefault()
+                      setAtIndex(index => Math.min(index + 1, atMatches.length - 1))
+                      return
+                    }
+                    if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+                      event.preventDefault()
+                      setAtIndex(index => Math.max(index - 1, 0))
+                      return
+                    }
+                    if (event.key === 'Enter' || event.key === 'Tab') {
+                      if (atMatches.length === 0) return
+                      event.preventDefault()
+                      applyAt(atMatches[Math.min(atIndex, atMatches.length - 1)].n)
+                    }
+                  },
+                }),
+                atRef == null ? null : h('div', { className: 'qt-atpop' },
+                  atMatches.length === 0
+                    ? h('div', { className: 'qt-atempty' }, '还没有素材')
+                    : atMatches.map((entry, index) => h(AtItem, {
+                      key: entry.n, n: entry.n, item: entry.item,
+                      on: index === Math.min(atIndex, atMatches.length - 1),
+                      onPick: applyAt,
+                    })))),
 
               h('div', { className: 'qt-rows' },
                 h('div', { className: 'qt-row' },
