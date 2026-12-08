@@ -2,7 +2,12 @@
 
 DeepSeek Harness 右栏的本地生图工作台。**人和 agent 共用同一份参数草稿和同一个图库**——你调参数、点生成，或者让它调参数、替你生成，双方看到的永远是同一份状态。
 
-![面板](docs/screenshot.jpg)
+<p>
+  <img src="docs/screenshot-generate.jpg" width="47%" alt="生成页">
+  <img src="docs/screenshot-library.jpg" width="47%" alt="图库页">
+</p>
+
+<p><sub>左：生成页 —— 素材 1、2 就是提示词里的 @1、@2　·　右：图库页 —— 空心数字是已在草稿里的素材</sub></p>
 
 ## 界面
 
