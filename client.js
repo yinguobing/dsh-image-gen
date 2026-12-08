@@ -547,8 +547,14 @@ window.__ModuleLoader__.load({
       .qt-viewer .qt-verse {
         display:block; -webkit-line-clamp:none; -webkit-box-orient:initial; overflow:visible;
       }
-      .qt-viewimg { position:relative }
-      .qt-viewimg img { max-width:100%; max-height:100%; object-fit:contain; display:block }
+      /* 这一层就是"图片框"：按图片比例收紧，箭头挂在这里，不随题跋高低漂移 */
+      .qt-viewfit {
+        position:relative; display:flex;
+        max-width:100%; max-height:100%;
+      }
+      .qt-viewfit[data-fit="1"] img { width:100%; height:100%; object-fit:contain; display:block }
+      /* 尺寸未知（老数据）时就按图的自然尺寸撑开，外层给上限 */
+      .qt-viewfit[data-fit="0"] img { display:block; max-width:100%; max-height:100%; width:auto; height:auto }
       /* 翻页：贴在图片两侧，悬停才显形 */
       .qt-vnav {
         position:absolute; top:50%; transform:translateY(-50%); z-index:3;
@@ -1131,15 +1137,22 @@ window.__ModuleLoader__.load({
             head,
             h('div', { className: 'qt-viewer' },
               h('div', { className: 'qt-viewimg' },
-                viewingSrc == null ? null : h('img', { src: viewingSrc, alt: '' }),
-                prevItem == null ? null : h('button', {
-                  type: 'button', className: 'qt-vnav', 'data-side': 'prev',
-                  'aria-label': '上一张', onClick: () => setViewing(prevItem.id),
-                }, '‹'),
-                nextItem == null ? null : h('button', {
-                  type: 'button', className: 'qt-vnav', 'data-side': 'next',
-                  'aria-label': '下一张', onClick: () => setViewing(nextItem.id),
-                }, '›')),
+                h('div', {
+                  className: 'qt-viewfit',
+                  'data-fit': current?.width && current?.height ? '1' : '0',
+                  style: current?.width && current?.height
+                    ? { aspectRatio: `${current.width} / ${current.height}` }
+                    : undefined,
+                },
+                  viewingSrc == null ? null : h('img', { src: viewingSrc, alt: '' }),
+                  prevItem == null ? null : h('button', {
+                    type: 'button', className: 'qt-vnav', 'data-side': 'prev',
+                    'aria-label': '上一张', onClick: () => setViewing(prevItem.id),
+                  }, '‹'),
+                  nextItem == null ? null : h('button', {
+                    type: 'button', className: 'qt-vnav', 'data-side': 'next',
+                    'aria-label': '下一张', onClick: () => setViewing(nextItem.id),
+                  }, '›'))),
               h('div', { className: 'qt-colophon' },
                 h('p', { className: 'qt-verse' }, current.prompt ?? ''),
                 h('div', { className: 'qt-meta' },
