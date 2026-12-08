@@ -483,6 +483,13 @@ window.__ModuleLoader__.load({
         font:400 11px/1 var(--qt-f-hei);
       }
       .qt-refitem:hover .qt-drop { opacity:1 }
+      .qt-refitem .qt-peek {
+        position:absolute; right:0; bottom:0; width:14px; height:14px; padding:0; border:0;
+        display:flex; align-items:center; justify-content:center;
+        background:var(--qt-chip); color:var(--qt-muted); cursor:pointer; opacity:0;
+      }
+      .qt-refitem:hover .qt-peek { opacity:1 }
+      .qt-refitem .qt-peek:hover { background:var(--qt-ink); color:var(--qt-paper) }
       .qt-refitem .qt-drop:hover { background:var(--qt-ink); color:var(--qt-paper) }
       .qt-refadd {
         width:44px; height:44px; flex:0 0 auto; border:1px dashed var(--qt-hairline);
@@ -1165,10 +1172,18 @@ window.__ModuleLoader__.load({
               key: item.id, id: item.id, className: 'qt-refitem', order: index + 1,
               title: `插入 @${index + 1}`,
               onClick: () => insertRef(index + 1),
-            }, h('button', {
-              type: 'button', className: 'qt-drop', title: '移出素材',
-              onClick: event => { event.stopPropagation(); dropRef(item.id) },
-            }, '×'))),
+            },
+              h('button', {
+                type: 'button', className: 'qt-peek', title: '看大图',
+                'aria-label': '看大图',
+                onClick: event => { event.stopPropagation(); setViewing(item.id) },
+              }, h('svg', { viewBox: '0 0 12 12', width: 9, height: 9, 'aria-hidden': 'true' },
+                h('circle', { cx: 5, cy: 5, r: 3.4, fill: 'none', stroke: 'currentColor', strokeWidth: 1.3 }),
+                h('path', { d: 'M7.6 7.6 L10.4 10.4', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round' }))),
+              h('button', {
+                type: 'button', className: 'qt-drop', title: '移出素材',
+                onClick: event => { event.stopPropagation(); dropRef(item.id) },
+              }, '×'))),
             h('button', { type: 'button', className: 'qt-refadd', onClick: openPicker }, '＋')))
 
       // 生成页只留一行事实：正文在下面控制台里，重复一遍没有意义。
