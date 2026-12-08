@@ -176,6 +176,12 @@ agent 侧对应 `image_generate({ refs: ['img_3f2a'] })`，id 从 `image_history
   （传 16，job 依然报 `total: 8 steps`）。所以面板上它是固定事实，不是下拉；
   agent 传 `steps` 会被归位到 8
 
+## 发布
+
+发版走 GitHub Actions + npm trusted publishing（OIDC），本地不需要 token。
+流程、一次性配置、以及「新包被 npm 挂起审核」怎么处理，见
+[docs/PUBLISH.md](docs/PUBLISH.md)。
+
 ## 测试
 
 ```bash

@@ -42,29 +42,64 @@ npm version patch --no-git-tag-version
 npm version minor --no-git-tag-version
 ```
 
-`--no-git-tag-version`：tag 要打在**发布之后**的同一个提交上，别让 npm 提前替你打。
+`--no-git-tag-version`：tag 由我们自己打，别让 npm 提前替你打。
 
 顺手同步两处版本相关文本：
 
 - `README.md` 的安装命令（`@yinguobing/dsh-image-gen@<新版本>`）
 - 插件索引里的 `versions[]`（见第 6 节）
 
-## 3. 发布
+## 3. 发布：走 GitHub Actions（OIDC），不发本地包
+
+发布由 [`.github/workflows/publish.yml`](../.github/workflows/publish.yml) 完成：
+推送一个 `v*` tag，或手动 **Run workflow**。它跑 `npm test`、跳过已发布的版本、然后 `npm publish`。
+
+**一次性配置**（在 npmjs.com 上做，不在仓库里）：这个包的
+**Settings → Trusted publishing → GitHub Actions**，填三项：
+
+| 字段 | 值 |
+|---|---|
+| Organization or user | `yinguobing` |
+| Repository | `dsh-image-gen` |
+| Workflow filename | `publish.yml` |
+
+三项必须和 workflow 里的实际值一字不差（文件名含 `.yml`）。如果 workflow 用了 GitHub
+environment，也要在 npm 这边填同一个名字。
+
+**为什么不用本地 `npm publish`**：npm 正在关掉「绕过 2FA 的发布 token」。本地发布会撞
+`403 ... requires 2FA or granular access token with bypass 2fa`，用 OIDC 就没这回事——
+换来的是绑定单次工作流运行的短期凭证，而且 npm 会自动生成 **provenance**（来源证明）。
+
+硬性要求（写在 workflow 里了）：npm CLI ≥ 11.5.1、Node ≥ 22.14、GitHub 托管 runner、
+`permissions: id-token: write`。**不要**设置 `NODE_AUTH_TOKEN`：一旦有 token，
+npm 会优先用 token 而不是 OIDC，provenance 也就没了。
+
+### 偶发情况：Temporary Holding Version
+
+新账号第一次发包，npm 的反滥用系统可能把你的版本挂起：
+
+> This version is a temporary placeholder for this package. An operational version
+> to replace this has been submitted for review and is awaiting a staged release.
+
+含义：包名已经归你（`npm access get status` 会回 `public`），真版本在审核队列里排队，
+期间它不可被 install 读到（`npm view` 会 404），重发同一个版本号会 409。
+
+处理：
+
+- **等**。通常几分钟到几小时，最长一两个工作日
+- **不要**反复 `npm publish`（每次都加深可疑信号），**不要**为绕过它改包名或换账号
+- 查状态用 `npm access get status @yinguobing/dsh-image-gen` / `npm access list packages @yinguobing`
+- 超过 24 小时没动静，给 `support@npmjs.com` 附包名和那句 Holding Version 的截图
+- 实在等不了：把版本号改到下一个（`0.1.1`），重新 tag、重跑 workflow。占位版本会留在那个旧号上，不影响新号
+
+### 本地发布（应急，仅当 Actions 不可用时）
 
 ```bash
-npm login                     # 第一次；之后用 token 也行
-npm publish --dry-run         # 按最终 tarball 再校验一遍 files/exports
-npm publish                   # publishConfig 里有 access，不用加 --access public
+npm login --auth-type=legacy     # 或配 granular token（要勾 Bypass 2FA）
+npm publish --otp=<6位验证码>    # 没有 2FA 的账号可省
 ```
 
-发布后立刻验：
-
-```bash
-npm view @yinguobing/dsh-image-gen version dist.tarball
-npm view @yinguobing/dsh-image-gen engines dsh.bundle
-```
-
-## 4. 打 tag
+## 4. 打 tag（发布动作本身）
 
 ```bash
 git add -A && git commit -m "release v0.1.1"
@@ -72,7 +107,8 @@ git tag v0.1.1
 git push && git push --tags
 ```
 
-tag 必须指向**和 npm 上那份内容一致**的提交。git 安装、插件索引的 commit 钉都是按这个走的。
+tag 一推，workflow 就跑。它必须指向**和 npm 上那份内容一致**的提交：git 安装和插件索引的
+commit 钉都是按这个走的。发布完核对 workflow 的日志末尾有 `+ @yinguobing/dsh-image-gen@x.y.z`。
 
 ## 5. 真正装一遍（唯一算数的验证）
 
