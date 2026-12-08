@@ -72,6 +72,9 @@ export function apply(ctx, config = {}) {
   let child
   let serverError
   const server = { status: 'stopped', pid: undefined, error: undefined }
+  /** 我们自己的进程 id：插件记着句柄，或从 pid 文件认领回来的。
+   *  不是我们起的服务，能出图但停不掉，界面要如实说明。 */
+  let ownedPid
 
   const setServer = (status, patch = {}) => {
     server.status = status
@@ -129,6 +132,7 @@ export function apply(ctx, config = {}) {
     if (logFd !== undefined) closeSync(logFd)
     // 句柄只活在内存里；落个 pid 文件，插件重载之后还能把它停掉。
     if (spawned.pid !== undefined) {
+      ownedPid = spawned.pid
       void writeFile(join(outputDir, 'sd-server.pid'), String(spawned.pid)).catch(() => {})
     }
     child = spawned
@@ -156,6 +160,7 @@ export function apply(ctx, config = {}) {
 
   /** 从 pid 文件里捞出插件自己起的那个进程（插件重载后句柄已丢）。 */
   const adoptPid = async () => {
+    if (ownedPid !== undefined) return ownedPid
     if (serverBin === '') return undefined
     let pid
     try {
@@ -169,6 +174,7 @@ export function apply(ctx, config = {}) {
       const cmdline = await readFile(`/proc/${pid}/cmdline`, 'utf8')
       if (!cmdline.includes(serverBin)) return undefined
       process.kill(pid, 0)
+      ownedPid = pid
       return pid
     } catch {
       return undefined
@@ -188,6 +194,7 @@ export function apply(ctx, config = {}) {
         }
         try { process.kill(pid, 'SIGKILL') } catch { /* 已经没了 */ }
         void rm(join(outputDir, 'sd-server.pid'), { force: true }).catch(() => {})
+        ownedPid = undefined
         setServer('stopped')
         return server
       }
@@ -201,6 +208,7 @@ export function apply(ctx, config = {}) {
       }
       if (child !== undefined && child.exitCode === null) child.kill('SIGKILL')
       child = undefined
+      ownedPid = undefined
     }
     setServer((await ping()) ? 'ready' : 'stopped')
     return server
@@ -391,7 +399,13 @@ export function apply(ctx, config = {}) {
         if (typeof item.seconds === 'number') value.seconds = item.seconds
         return value
       }),
-      server: { status: server.status, pid: server.pid ?? null, error: server.error ?? null, manageable: serverBin !== '' },
+      server: {
+        status: server.status,
+        pid: server.pid ?? ownedPid ?? null,
+        error: server.error ?? null,
+        manageable: serverBin !== '',
+        owned: ownedPid !== undefined || child !== undefined,
+      },
     }
     if (running !== null) value.running = running
     return value
@@ -780,6 +794,7 @@ export function apply(ctx, config = {}) {
   }
 
   void hydrate()
+  void adoptPid()
 
   ctx.tools.register({
     name: 'image_import',

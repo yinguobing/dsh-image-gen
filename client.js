@@ -178,19 +178,28 @@ window.__ModuleLoader__.load({
         padding:0 12px; gap:7px; min-width:0;
         border-bottom:1px solid var(--qt-hairline); background:var(--qt-paper);
       }
-      .qt-power { margin-left:1px; padding:0 4px; color:var(--qt-ink) }
-      /* 就绪态：默认是状态词，悬浮或聚焦时变成动作 */
-      .qt-power .qt-p-act { display:none }
-      .qt-power .qt-p-idle { text-decoration:underline; text-decoration-color:transparent; text-underline-offset:4px }
-      .qt-power[data-s="ready"]:hover:not([disabled]) .qt-p-idle,
-      .qt-power[data-s="ready"]:focus-visible .qt-p-idle { display:none }
-      .qt-power[data-s="ready"]:hover:not([disabled]) .qt-p-act,
-      .qt-power[data-s="ready"]:focus-visible .qt-p-act { display:inline }
-      .qt-power[data-s="ready"]:hover:not([disabled]) .qt-p-act,
-      .qt-power[data-s="ready"]:focus-visible .qt-p-act {
-        text-decoration:underline; text-decoration-color:currentColor;
-        text-underline-offset:4px; text-decoration-thickness:1px;
+      /* 服务键：一枚方角小戳。它是按钮，不是标签——文字永远是动作，
+         而动作本身就说明了状态（启动服务 ⇒ 没在跑；停止服务 ⇒ 在跑）。 */
+      .qt-power {
+        display:inline-flex; align-items:center; height:20px; padding:0 7px;
+        border:1px solid var(--qt-hairline); background:transparent;
+        color:var(--qt-ink2); font:400 11px/1 var(--qt-f-hei);
+        cursor:pointer; white-space:nowrap; flex:0 0 auto;
+        transition:border-color .12s ease, color .12s ease, background .12s ease;
       }
+      .qt-power[data-s="ready"]:hover:not([disabled]) {
+        border-color:var(--qt-muted); color:var(--qt-ink); background:var(--qt-wash);
+      }
+      /* 没在跑：字更实，因为它是唯一的解封入口 */
+      .qt-power:not([data-s="ready"]) { color:var(--qt-ink) }
+      .qt-power:not([data-s="ready"]):hover:not([disabled]) {
+        border-color:var(--qt-ink); background:var(--qt-wash);
+      }
+      /* 异常：只有颜色不同，骨架不变 */
+      .qt-power[data-s="error"] { border-color:var(--qt-alarm); color:var(--qt-alarm) }
+      /* 停不掉的（别人起的服务）：虚线边，鼠标问号 */
+      .qt-power[data-owned="0"][data-s="ready"] { border-style:dashed; cursor:not-allowed }
+      .qt-power[disabled] { color:var(--qt-muted); cursor:default }
       .qt-hact { margin-left:auto; display:flex; align-items:center; gap:9px; flex:0 0 auto }
 
       /* 门：最新一张 + 张数，点它进图库 */
@@ -739,6 +748,7 @@ window.__ModuleLoader__.load({
       const running = state.running ?? null
       const server = state.server ?? {}
       const ready = server.status === 'ready'
+      const owned = server.owned === true
       const sState = server.status ?? 'stopped'
       const prompt = typeof draft.prompt === 'string' ? draft.prompt : ''
       const refs = Array.isArray(draft.refs) ? draft.refs : []
@@ -1000,20 +1010,19 @@ window.__ModuleLoader__.load({
 
       const head = h('div', { className: 'qt-head' },
         h('button', {
-          type: 'button', className: 'qt-hlink qt-power',
-          'data-s': sState, 'data-em': ready ? '0' : '1',
-          disabled: busy || sState === 'starting' || sState === 'stopping',
-          // 模型名不占版面，但别丢：挂在悬浮提示里
-          title: `Qwen-Image 2.1 · ${ready ? '停止服务' : '启动服务'}`,
+          type: 'button', className: 'qt-power',
+          'data-s': sState, 'data-owned': owned ? '1' : '0',
+          disabled: busy || sState === 'starting' || sState === 'stopping'
+            || (ready && !owned),
+          title: ready
+            ? (owned ? 'Qwen-Image 2.1 · 停止服务' : '服务不是本插件启动的，不能从这里停止')
+            : `Qwen-Image 2.1 · 启动服务`,
           onClick: () => startServer(ready ? 'stop' : 'start'),
         }, sState === 'starting'
-          ? h('span', null, '启动中…')
+          ? '启动中…'
           : sState === 'stopping'
-            ? h('span', null, '停止中…')
-            : ready
-              ? [h('span', { key: 'i', className: 'qt-p-idle' }, '就绪'),
-                h('span', { key: 'a', className: 'qt-p-act' }, '停止服务')]
-              : h('span', null, '启动服务')),
+            ? '停止中…'
+            : ready ? '停止服务' : '启动服务'),
         h('div', { className: 'qt-hact' }, headActions))
 
       const importInput = h('input', {
