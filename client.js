@@ -302,6 +302,8 @@ window.__ModuleLoader__.load({
       .qt-colophon {
         flex:0 0 auto; width:100%; padding:12px 12px 14px;
       }
+      .qt-colophon-line { padding:9px 12px 11px }
+      .qt-colophon-line .qt-meta { margin-top:0 }
       .qt-meta { display:flex; align-items:flex-end; gap:14px; margin-top:10px; min-width:0 }
       .qt-meta .qt-record { flex:1 1 auto }
       .qt-verse {
@@ -1169,10 +1171,18 @@ window.__ModuleLoader__.load({
             }, '×'))),
             h('button', { type: 'button', className: 'qt-refadd', onClick: openPicker }, '＋')))
 
-      const colophon = latest == null ? null : h('div', { className: 'qt-colophon' },
-        h('p', { className: 'qt-verse' }, latest.prompt ?? ''),
+      // 生成页只留一行事实：正文在下面控制台里，重复一遍没有意义。
+      const recordLine = latest == null ? [] : (latest.kind === 'imported'
+        ? [['尺寸', latest.width ? `${latest.width}×${latest.height}` : ''], ['来源', '导入']]
+        : [
+          ['尺寸', `${latest.width}×${latest.height}`],
+          ['步数', String(latest.params?.steps ?? '')],
+          ['用时', latest.seconds != null ? `${latest.seconds}s` : ''],
+        ]).filter(([, value]) => value !== '')
+
+      const colophon = latest == null ? null : h('div', { className: 'qt-colophon qt-colophon-line' },
         h('div', { className: 'qt-meta' },
-          h(Record, { idx: null, pairs: pairsOf(latest) }),
+          h(Record, { idx: null, pairs: recordLine }),
           h('div', { className: 'qt-seals' },
             h('span', { className: 'qt-seal', 'data-on': latest.who === 'human' ? '1' : '0' }, '你'),
             h('span', { className: 'qt-seal', 'data-on': latest.who === 'ai' ? '1' : '0' }, 'AI'))))
