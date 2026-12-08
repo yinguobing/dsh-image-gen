@@ -694,7 +694,7 @@ window.__ModuleLoader__.load({
     }
 
     /** 舞台：最新一张结果，或正在显影的那一次。 */
-    function Stage({ item, running, pct, onMakeRef, starters, onUseStarter }) {
+    function Stage({ item, running, pct, onMakeRef, onOpen, starters, onUseStarter }) {
       const src = useImageSrc(item?.id ?? null)
       if (running != null) {
         return h('div', { className: 'qt-stage' },
@@ -716,9 +716,13 @@ window.__ModuleLoader__.load({
       if (src == null) return h('div', { className: 'qt-stage' })
       const ar = item.width && item.height ? `${item.width} / ${item.height}` : '1'
       return h('div', { className: 'qt-stage', 'data-shot': '1', style: { '--qt-ar': ar } },
-        h('img', { src, alt: item.prompt ?? '' }),
+        h('img', {
+          src, alt: item.prompt ?? '', title: '点击看大图',
+          onClick: () => onOpen(item),
+        }),
         h('button', {
-          type: 'button', className: 'qt-tomake', onClick: () => onMakeRef(item),
+          type: 'button', className: 'qt-tomake',
+          onClick: event => { event.stopPropagation(); onMakeRef(item) },
         }, '作为素材'))
     }
 
@@ -1228,6 +1232,7 @@ window.__ModuleLoader__.load({
                   starters: latest == null && running == null,
                   onUseStarter: text => { void push({ prompt: text }); promptRef.current?.focus() },
                   onMakeRef: item => addRef(item.id),
+                  onOpen: item => setViewing(item.id),
                 }),
                 colophon)),
             h('div', { className: 'qt-work', 'data-off': ready ? '0' : '1' },
