@@ -300,6 +300,13 @@ window.__ModuleLoader__.load({
         display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden;
       }
       .qt-seals { display:flex; gap:5px; flex:0 0 auto }
+      .qt-seal {
+        display:inline-flex; align-items:center; justify-content:center;
+        width:19px; height:19px; flex:0 0 auto;
+        border:1px solid var(--qt-hairline); color:var(--qt-muted); background:transparent;
+        font:500 10.5px/1 var(--qt-f-hei);
+      }
+      .qt-seal[data-on="1"] { background:var(--qt-ink); border-color:var(--qt-ink); color:var(--qt-paper) }
       .qt-record { display:flex; flex-wrap:wrap; column-gap:13px; row-gap:2px; align-items:baseline; min-width:0 }
       .qt-idx { font:400 10.5px/1.5 var(--qt-f-hei); color:var(--qt-muted); margin-right:2px; font-variant-numeric:tabular-nums }
       .qt-pair { display:inline-flex; align-items:baseline; gap:4px; white-space:nowrap }
@@ -487,7 +494,6 @@ window.__ModuleLoader__.load({
         overflow:hidden; background:var(--qt-matte);
       }
       .qt-cell img { width:100%; height:100%; object-fit:cover; display:block }
-      .qt-cell[data-ref="1"] { cursor:default }
       /* 记号：同一套方框，空心=已在草稿，实心=本轮选中，空槽=可选 */
       .qt-no {
         position:absolute; left:4px; top:4px; z-index:2; min-width:15px; height:15px;
@@ -1034,8 +1040,8 @@ window.__ModuleLoader__.load({
               key: item.id, item, mark, isRef: refIndex >= 0,
               onClick: () => {
                 if (mode !== 'pick') { setViewing(item.id); return }
-                // 已在草稿里的那张不再响应：移出只能在素材行做
-                if (refIndex >= 0) return
+                // 已在草稿里的图：点它是「引用它」，和素材行同一个手势
+                if (refIndex >= 0) { insertRef(refIndex + 1); return }
                 setPicked(previous => previous.includes(item.id)
                   ? previous.filter(id => id !== item.id)
                   : [...previous, item.id])
