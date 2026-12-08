@@ -392,7 +392,7 @@ window.__ModuleLoader__.load({
       .qt-starter:hover { color:var(--qt-ink) }
       .qt-prompt {
         display:block; width:100%; resize:none; border:0; background:transparent; outline:none;
-        padding:2px 2px 8px; min-height:56px; max-height:360px; color:var(--qt-ink);
+        padding:2px 2px 8px; min-height:56px; max-height:220px; color:var(--qt-ink);
         font:400 14.5px/1.9 var(--qt-f-kai);
       }
       .qt-prompt::placeholder { color:var(--qt-muted); opacity:.85 }
@@ -809,7 +809,7 @@ window.__ModuleLoader__.load({
         const el = promptRef.current
         if (el == null) return
         el.style.height = 'auto'
-        el.style.height = `${Math.min(el.scrollHeight, 360)}px`
+        el.style.height = `${Math.min(el.scrollHeight, 220)}px`
       }, [prompt])
 
       const canSend = ready && !busy && running == null && prompt.trim() !== ''
