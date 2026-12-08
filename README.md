@@ -2,6 +2,15 @@
 
 DeepSeek Harness 右栏的本地生图工作台。**人和 agent 共用同一份参数草稿和同一个图库**——你调参数、点生成，或者让它调参数、替你生成，双方看到的永远是同一份状态。
 
+> **English** — A Qwen-Image 2.1 workbench in the DeepSeek Harness sidebar. Humans and agents
+> share one parameter draft and one gallery, so either side can change the prompt, size, seed
+> and reference images and both see every result. It drives a local
+> [`sd-server`](https://github.com/leejet/stable-diffusion.cpp) over HTTP; the plugin does not
+> load models itself. You need the engine, Qwen-Image weights, and a CUDA machine first — see
+> [docs/ENGINE.md](docs/ENGINE.md). Verified on Linux + RTX 3090; macOS is untested.
+> Install: `dsh plugin add @yinguobing/dsh-image-gen` (a registry install, so the GUI can
+> offer updates), then turn the bundle on in **Plugins**.
+
 <p>
   <img src="docs/screenshot-generate.jpg" width="47%" alt="生成页">
   <img src="docs/screenshot-library.jpg" width="47%" alt="图库页">
@@ -63,10 +72,16 @@ DeepSeek Harness 右栏的本地生图工作台。**人和 agent 共用同一份
 
 ```bash
 # 引擎跑起来了，再装插件
-dsh plugin add github:yinguobing/dsh-image-gen
+dsh plugin add @yinguobing/dsh-image-gen
 ```
 
-也可以从本地目录装，或在 DSH 的 **插件 → 添加插件** 里选目录。
+装完在 DSH 的 **插件** 页把它打开。三条等价的路子：上面的命令；
+**插件 → 添加插件** 里填 `@yinguobing/dsh-image-gen`；或者让 agent 用
+`plugin_manager` 的 `install_bundle`。
+
+> 想跟着仓库最新代码走，也可以 `dsh plugin add github:yinguobing/dsh-image-gen`。
+> **但 git 装没有版本更新**：插件管理只给按 registry spec 装的包提供 Update，
+> git 装的要自己换 commit。
 
 ## 配置
 
@@ -93,7 +108,8 @@ dsh plugin add github:yinguobing/dsh-image-gen
 |---|---|
 | `image_generate` | 用当前草稿出图，可只对本次调用覆盖字段 |
 | `image_set_params` | 改共享草稿（你在面板上立刻能看到） |
-| `image_history` | 读草稿和最近的帧，包括你在面板里发起的那部分 |
+| `image_history` | 读草稿和图库条目（含 id），包括你在面板里发起的那部分 |
+| `image_import` | 把本地图片导入图库，返回 id，供 `refs` 与提示词里的 `@n` 使用 |
 
 ## 提示词改写
 
@@ -147,6 +163,9 @@ agent 侧对应 `image_generate({ refs: ['img_3f2a'] })`，id 从 `image_history
 
 ## 已知限制
 
+- **只在 Linux + RTX 3090 上验证**。引擎部署文档也是 CUDA 向的。
+  macOS/Windows 大概能跑（spawn、fetch 都跨平台），但 `adoptPid` 读 `/proc/<pid>/cmdline`
+  那一步只在 Linux 上有效：插件重载后认不回之前起的服务线程，得自己 kill
 - 图库按会话隔离，不跨会话共享
 - 图库没有清理和分组：做过的作品和当素材的参考照片混在一池，用久了会失焦
 - 图库只保留最近 240 条；更早的条目会从列表里掉出去（文件还在磁盘上）
