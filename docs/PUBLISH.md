@@ -154,57 +154,17 @@ dsh --profile pubtest --dump-config | tail -3
 
 ## 6. 被「发现」页收录
 
-DSH 没有第三方中央商店：「官方目录」随 DSH 一起发，第三方没有提交入口。陌生人找到你只有一条路——**插件索引**：一个 JSON 放静态主机，用户开「实验性 → 自定义插件索引」，在「发现」页加这个 URL。
+索引**不在这个仓库**。它在 [yinguobing/dsh-plugins](https://github.com/yinguobing/dsh-plugins)：
+索引是分发层，装的是「哪些插件、什么版本、从哪装」，生命周期独立于任何一个插件。
+每个插件仓库各带一份索引，就是让用户加 N 个 URL。
 
-这个仓库自带这套东西，**不用手写 JSON**：
+**发完新版本通常什么都不用做**：那个仓库每天 03:17 UTC 跑一次，发现 registry 上有新版本
+就开一个 PR，人在 diff 上看一眼版本号和时间戳，合并即可。
 
-| 文件 | 作用 |
-|---|---|
-| `site/index.json` | 索引本体（格式 1） |
-| `site/icons/dsh-image-gen.svg` | 卡片图标（相对路径，跟着索引一起发） |
-| `tools/make-index.mjs` | 生成器：从 `package.json` + `locale/*.json` + npm 发布时间生成 |
-| `.github/workflows/pages.yml` | 把 `site/` 推到 GitHub Pages |
+想当天就上：去索引仓库 **Actions → index → Run workflow**，它直接提交并重新部署。
 
-### 发新版本之后
-
-```bash
-node tools/make-index.mjs        # 往 versions[] 追一条，旧版本保留（用户回退要用）
-git add site/index.json && git commit -m "index: v0.1.1"
-git push                          # pages workflow 自动重新部署
-```
-
-生成器做的事，正是手写最容易错的三处：
-
-- `publishTimestamp` 去 npm 查真实发布时间（查不到就报错，不写假数据）
-- `engines.dsh` 和 `package.json` 对齐
-- 标题、描述从 `locale/*.json` 取，卡片上和插件页里是同一句话
-
-`node tools/make-index.mjs --check` 只校验不写盘：和仓库状态不一致就非零退出。
-
-### 一次性配置
-
-1. 仓库 **Settings → Pages → Source** 选 **GitHub Actions**（不选的话 `pages` workflow 会失败，
-   报 `Get Pages site failed ... Not Found`）。等价的一条命令：
-
-   ```bash
-   gh api -X POST repos/yinguobing/dsh-image-gen/pages -f build_type=workflow
-   ```
-2. 推一次 `site/` 的改动，workflow 跑完索引就在
-   `https://yinguobing.github.io/dsh-image-gen/index.json`
-3. 在 DSH 里：插件 → 实验性插件 → 打开**自定义插件索引** → 发现 → 添加索引源 → 填上面那个 URL
-
-### 索引的硬规则（不合规整份被拒，并报违规值的 JSON 路径）
-
-- `format` 必须是 `1`
-- `LocalizedText` 对象**必须含 `en`**
-- `versions` 至少一条；`version` 是精确 SemVer，`publishTimestamp` 是 Unix 秒
-- `source`：npm 是 `{ "type": "npm" }`（可带 `registry`）；git 是
-  `{ "type": "git", "url": <https>, "commit": <40 位 SHA> }`（子目录加 `path`）
-- `engines.dsh` 应与包里的**一字不差**——安装时会再查一遍
-- 索引以 2xx 返回、不走重定向；图标可以内联 `data:` URL（≤32 KiB）或相对路径
-
-`test/index.test.js` 把这些规则里能离线检查的部分都钉住了（格式、SemVer、
-时间戳单位、engines 一致、图标真的存在且是 SVG、标题与 locale 一致）。
+收录规则、索引格式、Git 源的写法都在那个仓库的 README 里。这个仓库只剩一件事要守：
+**`package.json` 的 `engines.dsh` 要和索引里的对齐**（索引那边是自动取的，所以只要这里写对）。
 
 ## 7. 发错了怎么办
 

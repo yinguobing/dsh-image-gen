@@ -176,11 +176,14 @@ agent 侧对应 `image_generate({ refs: ['img_3f2a'] })`，id 从 `image_history
   （传 16，job 依然报 `total: 8 steps`）。所以面板上它是固定事实，不是下拉；
   agent 传 `steps` 会被归位到 8
 
-## 发布
+## 发布与分发
 
 发版走 GitHub Actions + npm trusted publishing（OIDC），本地不需要 token。
 流程、一次性配置、以及「新包被 npm 挂起审核」怎么处理，见
 [docs/PUBLISH.md](docs/PUBLISH.md)。
+
+插件索引不在这个仓库——它在 [yinguobing/dsh-plugins](https://github.com/yinguobing/dsh-plugins)：
+一个独立的分发渠道，用户加一个 URL 就能在 DSH 的「发现」页里装。
 
 ## 测试
 
